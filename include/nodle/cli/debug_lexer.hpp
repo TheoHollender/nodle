@@ -18,7 +18,7 @@ public:
         .help("Print the source locations of tokens")
         .flag();
   };
-  void post_argument_parser(argparse::ArgumentParser &parser) override {
+  bool post_argument_parser(argparse::ArgumentParser &parser) override {
     if (parser.get<bool>("-Dl"))
       debug_lexer_enabled = true;
     if (parser.get<bool>("-Vl")) {
@@ -28,6 +28,8 @@ public:
                      "without option --debug-lexer/-Dl\n";
       }
     }
+
+    return true;
   };
 
   bool on_lexer(const nodle::io::SourceFile::Ptr &file,

@@ -23,7 +23,7 @@ public:
         .help("Generate parser graph and output it on standard output.")
         .flag();
   };
-  void post_argument_parser(argparse::ArgumentParser &parser) override {
+  bool post_argument_parser(argparse::ArgumentParser &parser) override {
     if (parser.get<bool>("-Dp"))
       debug_parser_enabled = true;
     if (parser.get<bool>("-Vp")) {
@@ -41,8 +41,10 @@ public:
       nodle::parser::graph::ParserGraph graph = parser.generate_graph();
       std::cout << graph;
 
-      exit(0);
+      return false;
     }
+
+    return true;
   };
 
   bool on_parser(const nodle::io::SourceFile::Ptr &file,

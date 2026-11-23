@@ -42,14 +42,16 @@ int main(int argc, char *argv[]) {
     }
   }
 
+  for (auto &runner : runners) {
+    if (!runner->post_argument_parser(program)) {
+      return 0;
+    }
+  }
+
   if (files.size() == 0) {
     std::cerr << "Error: You must provide at least 1 input file.\n\n";
     std::cerr << program;
     exit(1);
-  }
-
-  for (auto &runner : runners) {
-    runner->post_argument_parser(program);
   }
 
   nodle::lexer::Lexer lexer;

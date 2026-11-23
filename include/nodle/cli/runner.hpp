@@ -24,8 +24,9 @@ struct RunnerCLI {
    *
    * @param parser the argument parser
    */
-  virtual void post_argument_parser(argparse::ArgumentParser &parser) {
+  virtual bool post_argument_parser(argparse::ArgumentParser &parser) {
     (void)parser;
+    return true;
   };
 
   /**

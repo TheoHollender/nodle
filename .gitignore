@@ -2,3 +2,7 @@ result
 .vscode
 build
 err
+
+# parser graphs
+file.svg
+file.dot

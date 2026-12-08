@@ -6,14 +6,11 @@ written in C++20.
 
 ## Requirements
 
-- A C++20 compiler (tested with `g++` 13.3)
+- A C++20 compiler
 - GNU `make`
 - [GoogleTest](https://github.com/google/googletest), only needed for the
   tests (`sudo apt install libgtest-dev` on Ubuntu/Debian)
 - `clang-format`, only needed for `./lint.sh`
-
-The argument parser ([argparse](https://github.com/p-ranav/argparse)) is
-vendored in `include/argparse/`, so it does not need to be installed.
 
 If you use Nix, `nix develop` opens a shell with all of the above.
 
@@ -36,16 +33,28 @@ Run the compiler on one or more `.nodle` files:
 ./build/nodle -Dl --verbose-lexer-source examples/hw/HelloWorld.nodle  # also print source locations
 ./build/nodle --debug-parser examples/hw/HelloWorld.nodle        # print the AST
 ./build/nodle -Dp --verbose-parser-source examples/hw/HelloWorld.nodle # print the AST with the source locations
-./build/nodle -Spg examples/hw/HelloWorld.nodle > parser.dot && dot -Tsvg parser.dot -o parserver.svg # generate a graph representation of the parser
+./build/nodle -Spg examples/hw/HelloWorld.nodle > parser.dot && dot -Tsvg parser.dot -o parser.svg # generate a graph representation of the parser
+./build/nodle --emit-cpp examples/hw/HelloWorld.nodle            # print the C++ translation
+./build/nodle -o hw.cpp examples/hw/HelloWorld.nodle             # write the C++ translation to hw.cpp
 ./build/nodle --help
 ```
 
-For now, the command-line tool only runs the lexer and parser. Without `--debug-lexer` or `--debug-parser` it
-prints nothing and exits with status 0 if the file was read successfully.
+Options go before the input files. Without `--debug-lexer`, `--debug-parser`, `--emit-cpp` or `-o`, the
+compiler prints nothing and exits with status 0 if the file was parsed successfully.
+
+### Compiling to C++
+
+Nodle is translated to C++20. The generated file is self-contained, so it can be compiled directly:
+
+```sh
+./build/nodle -o hw.cpp examples/hw/HelloWorld.nodle
+g++ -std=c++20 hw.cpp -o hw && ./hw # prints 42
+./build/nodle -o rectangle.cpp examples/rectangle/Rectangle.nodle
+g++ -std=c++20 rectangle.cpp -o rectangle && ./rectangle # prints (96, false, 4)
+```
 
 With Nix, `nix build` builds the compiler into `./result/bin/nodle`,
-`nix run . -- <files>` runs it, and `nix flake check` runs the tests. CI runs
-the lint check and the tests on every push.
+`nix run . -- <files>` runs it, and `nix flake check` runs the tests.
 
 ## Code layout
 
@@ -57,5 +66,6 @@ the lint check and the tests on every push.
 | `include/nodle/ast/ast.hpp` | AST for the whole language |
 | `include/nodle/parser/rules/` | Parser-combinator library |
 | `src/nodle/parser/parser.cpp` | The Nodle grammar, written with the combinators |
+| `src/nodle/codegen/` | Translation to C++: `expressions.cpp` (types and expressions), `program.cpp` (declarations), `prelude.cpp` (built-in functions) |
 | `tests/` | GoogleTest unit tests, mirroring `src/` |
 | `examples/` | Example Nodle programs |

@@ -7,13 +7,15 @@
 #include "nodle/lexer/lexer.hpp"
 #include "nodle/parser/parser.hpp"
 
+#include "nodle/cli/codegen.hpp"
 #include "nodle/cli/debug_lexer.hpp"
 #include "nodle/cli/debug_parser.hpp"
 #include "nodle/cli/runner.hpp"
 
 std::vector<std::shared_ptr<nodle::cli::RunnerCLI>> runners = {
     std::make_shared<nodle::cli::DebugLexerCLI>(),
-    std::make_shared<nodle::cli::DebugParserCLI>()};
+    std::make_shared<nodle::cli::DebugParserCLI>(),
+    std::make_shared<nodle::cli::CodegenCLI>()};
 
 int main(int argc, char *argv[]) {
   argparse::ArgumentParser program("Nodle", "1.0.0");

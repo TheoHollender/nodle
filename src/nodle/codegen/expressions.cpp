@@ -1,0 +1,155 @@
+#include "nodle/codegen/expressions.hpp"
+
+#include <array>
+#include <charconv>
+#include <stdexcept>
+
+#include "nodle/ast/default_visitor.hpp"
+
+using namespace nodle::ast;
+
+namespace {
+
+std::string cpp_operator(BinOp op) {
+  switch (op) {
+  case BinOp::Add:
+    return "+";
+  case BinOp::Sub:
+    return "-";
+  case BinOp::Mul:
+    return "*";
+  case BinOp::Div:
+    return "/";
+  case BinOp::Mod:
+    return "%";
+  case BinOp::Eq:
+    return "==";
+  case BinOp::Neq:
+    return "!=";
+  case BinOp::Lt:
+    return "<";
+  case BinOp::Le:
+    return "<=";
+  case BinOp::Gt:
+    return ">";
+  case BinOp::Ge:
+    return ">=";
+  case BinOp::And:
+    return "&&";
+  case BinOp::Or:
+    return "||";
+  case BinOp::Xor:
+    return "^";
+  }
+  throw std::logic_error("unknown binary operator");
+}
+
+std::string float_literal(double value) {
+  std::array<char, 32> buffer;
+  char *end =
+      std::to_chars(buffer.data(), buffer.data() + buffer.size(), value).ptr;
+  std::string text(buffer.data(), end);
+  bool looks_like_an_integer = text.find_first_of(".e") == std::string::npos;
+  return looks_like_an_integer ? text + ".0" : text;
+}
+
+class Translator : public DefaultVisitor {
+public:
+  std::string translate(const Node &node) {
+    node.accept(*this);
+    return std::move(result_);
+  }
+
+  template <typename T> std::string translate_all(const vec_ptr<T> &nodes) {
+    std::string list;
+    for (const auto &node : nodes) {
+      if (!list.empty()) {
+        list += ", ";
+      }
+      list += translate(*node);
+    }
+    return list;
+  }
+
+  // ==== Types ====
+
+  void visit(const TInteger &) override { result_ = "long long"; }
+  void visit(const TFloat &) override { result_ = "double"; }
+  void visit(const TBoolean &) override { result_ = "bool"; }
+  void visit(const TNamed &node) override { result_ = node.name; }
+
+  void visit(const TTuple &node) override {
+    result_ = "std::tuple<" + translate_all(node.values) + ">";
+  }
+
+  // ==== Expressions ====
+
+  void visit(const EInteger &node) override {
+    result_ = std::to_string(node.value) + "LL";
+  }
+
+  void visit(const EFloat &node) override {
+    result_ = float_literal(node.value);
+  }
+
+  void visit(const EBool &node) override {
+    result_ = node.value ? "true" : "false";
+  }
+
+  void visit(const Var &node) override { result_ = node.name; }
+  void visit(const Self &) override { result_ = "(*this)"; }
+
+  void visit(const ETuple &node) override {
+    result_ = "std::make_tuple(" + translate_all(node.values) + ")";
+  }
+
+  void visit(const EBinOp &node) override {
+    result_ = "(" + translate(*node.lhs) + " " + cpp_operator(node.op) + " " +
+              translate(*node.rhs) + ")";
+  }
+
+  void visit(const Not &node) override {
+    result_ = "(!" + translate(*node.exp) + ")";
+  }
+
+  void visit(const If &node) override {
+    result_ = "(" + translate(*node.cond) + " ? " +
+              translate(*node.then_branch) + " : " +
+              translate(*node.else_branch) + ")";
+  }
+
+  void visit(const FieldAccess &node) override {
+    result_ = translate(*node.object) + "." + node.field;
+  }
+
+  void visit(const Call &node) override {
+    result_ = translate(*node.object) + "(" + translate_all(node.args) + ")";
+  }
+
+  // ==== Parameters ====
+
+  void visit(const Param &node) override {
+    result_ = translate(*node.type) + " " + node.name;
+  }
+
+  void visit_other(const Node &) override {
+    throw std::logic_error("not a type, an expression or a parameter");
+  }
+
+private:
+  std::string result_;
+};
+
+} // namespace
+
+std::string nodle::codegen::cpp_type(const Type &type) {
+  return Translator().translate(type);
+}
+
+std::string nodle::codegen::cpp_expression(const Expression &expression) {
+  return Translator().translate(expression);
+}
+
+std::string nodle::codegen::cpp_parameters(const Params &params) {
+  return Translator().translate_all(params);
+}

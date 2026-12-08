@@ -2,7 +2,7 @@
 
 namespace {
 
-const char* nodle_prelude = R"(
+const char *nodle_prelude = R"(
 
 #include <iostream>
 #include <tuple>
@@ -30,10 +30,8 @@ template <typename T> long long println(const T &value) {
   return 0;
 }
 
-)"; 
+)";
 
 };
 
-std::string_view nodle::codegen::cpp_prelude() {
-  return nodle_prelude;
-}
+std::string_view nodle::codegen::cpp_prelude() { return nodle_prelude; }

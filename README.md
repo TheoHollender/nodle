@@ -49,6 +49,8 @@ Nodle is translated to C++20. The generated file is self-contained, so it can be
 ```sh
 ./build/nodle -o hw.cpp examples/hw/HelloWorld.nodle
 g++ -std=c++20 hw.cpp -o hw && ./hw # prints 42
+./build/nodle -o rectangle.cpp examples/rectangle/Rectangle.nodle
+g++ -std=c++20 rectangle.cpp -o rectangle && ./rectangle # prints (96, false, 4)
 ```
 
 With Nix, `nix build` builds the compiler into `./result/bin/nodle`,

@@ -37,10 +37,12 @@ public:
     return std::move(result_);
   }
 
-  // `(A, B, C)` in a type position is `And A (And B C)`.
+  // `(A, B, C)` in a type position is a tuple type (see `tuple_type`).
   TmP type(const ast::Type &t) {
     if (const auto *tuple = dynamic_cast<const ast::ETuple *>(&t)) {
-      return nest<core::And>(*tuple, [this](const auto &e) { return type(e); });
+      return tuple_type(
+          components(*tuple, [this](const auto &e) { return type(e); }),
+          tuple->source_location);
     }
     return term(t);
   }
@@ -178,8 +180,11 @@ public:
 
   // ==== Tuples, fields, calls and follows ====
 
+  // `(a, b, c)` is a tuple (see `tuple_value`).
   void visit(const ast::ETuple &node) override {
-    result_ = nest<core::Pair>(node, [this](const auto &e) { return term(e); });
+    result_ =
+        tuple_value(components(node, [this](const auto &e) { return term(e); }),
+                    node.source_location);
   }
 
   // Resolved by the checker from the type of the object.
@@ -248,16 +253,16 @@ private:
   std::unordered_map<std::string, const ast::Expression *> inline_vals_;
   std::unordered_map<std::string, const ast::Function *> inline_methods_;
 
-  // `(a, b, c)` is `Node a (Node b c)`.
-  template <typename Node, typename F>
-  TmP nest(const ast::ETuple &tuple, F elaborate) {
+  // The components of `tuple`, each elaborated, in order.
+  template <typename F>
+  std::vector<TmP> components(const ast::ETuple &tuple, F elaborate) {
     if (tuple.values.empty()) {
       throw ElabError(tuple.source_location,
                       "the empty tuple is not supported");
     }
-    TmP result = elaborate(*tuple.values.back());
-    for (auto it = tuple.values.rbegin() + 1; it != tuple.values.rend(); ++it) {
-      result = make(Node{elaborate(**it), result}, tuple.source_location);
+    std::vector<TmP> result;
+    for (const auto &value : tuple.values) {
+      result.push_back(elaborate(*value));
     }
     return result;
   }

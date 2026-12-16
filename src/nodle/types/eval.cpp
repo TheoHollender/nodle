@@ -9,12 +9,6 @@ ValP nodle::types::variable(std::size_t level) {
 
 namespace {
 
-// `std::visit(overloaded{[](const A &) {...}, [](const B &) {...}}, v)` is a
-// `match` with one case per lambda.
-template <typename... Cases> struct overloaded : Cases... {
-  using Cases::operator()...;
-};
-
 // Only reached on a term that is not well typed.
 [[noreturn]] void ill_typed(const std::string &message) {
   throw KernelError(std::nullopt, message);

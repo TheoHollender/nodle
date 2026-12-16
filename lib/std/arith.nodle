@@ -1,0 +1,99 @@
+// ==== Standard library: arithmetic on int ==================================
+//
+// Pass the library on the command line before the program that uses it:
+//
+//     nodle --check lib/std/*.nodle prog.nodle
+//
+// `use z3()` proves the current goal from the facts in the context, including
+// nonlinear ones, so this file needs no axiom.
+
+// ---- Linear facts ----------------------------------------------------------
+
+// a <= b, stated as a nonnegative difference.
+lemma SubNonneg(a: int, b: int):
+    such that (a <= b)
+
+    prove (b - a >= 0) with proof
+        use z3()
+
+// An integer that is at least 1 is nonnegative.
+lemma OneLeIsNonneg(n: int):
+    such that (n >= 1)
+
+    prove (n >= 0) with proof
+        use z3()
+
+// Adding the same number to both sides keeps the order.
+lemma AddRightMono(a: int, b: int, c: int):
+    such that (a <= b)
+
+    prove (a + c <= b + c) with proof
+        use z3()
+
+// The sum of two nonnegative integers is nonnegative.
+lemma AddNonneg(a: int, b: int):
+    such that (a >= 0)
+    such that (b >= 0)
+
+    prove (a + b >= 0) with proof
+        use z3()
+
+// ---- Nonlinear facts -------------------------------------------------------
+//
+// MulNonneg and SqNonneg are the two basic sign facts. The lemmas after them
+// are built from them: each `use` adds one fact to the context, and z3 only
+// does the last, linear step, or nothing at all. A precondition is found in
+// the context up to conversion, which does not know the ring laws, so
+// SubNonneg and OneLeIsNonneg first put a hypothesis in the exact form that
+// MulNonneg asks for: `a <= b` does not convert to `b - a >= 0`.
+
+// The product of two nonnegative integers is nonnegative.
+lemma MulNonneg(a: int, b: int):
+    such that (a >= 0)
+    such that (b >= 0)
+
+    prove (a * b >= 0) with proof
+        use z3()
+
+// A square is nonnegative.
+lemma SqNonneg(a: int):
+    prove (a * a >= 0) with proof
+        use z3()
+
+// Multiplying both sides by a nonnegative number keeps the order:
+// (b - a) * c >= 0 expands to b*c - a*c >= 0.
+lemma MulRightMono(a: int, b: int, c: int):
+    such that (a <= b)
+    such that (c >= 0)
+
+    prove (a * c <= b * c) with proof
+        use SubNonneg(a, b);
+        use MulNonneg(b - a, c);
+        use z3()
+
+// Two-term AM-GM: (a - b) * (a - b) >= 0 expands to
+// a*a - 2*a*b + b*b >= 0.
+lemma TwoTermAmGm(a: int, b: int):
+    prove (a * a + b * b >= 2 * a * b) with proof
+        use SqNonneg(a - b);
+        use z3()
+
+// A positive integer is at most its square: n * (n - 1) >= 0 expands to
+// n*n - n >= 0.
+lemma SqGeSelf(n: int):
+    such that (n >= 1)
+
+    prove (n * n >= n) with proof
+        use OneLeIsNonneg(n);
+        use SubNonneg(1, n);
+        use MulNonneg(n, n - 1);
+        use z3()
+
+// The square of a positive integer is positive, with no z3 step: SqGeSelf
+// gives n <= n * n, and LeTrans (order.nodle) chains it after 1 <= n.
+lemma SqGeOne(n: int):
+    such that (n >= 1)
+
+    prove (n * n >= 1) with proof
+        use SqGeSelf(n);
+        use LeTrans(1, n, n * n)

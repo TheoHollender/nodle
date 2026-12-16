@@ -1,0 +1,62 @@
+// ==== Standard library: order on int =======================================
+//
+// Pass the library on the command line before the program that uses it:
+//
+//     nodle --check lib/std/*.nodle prog.nodle
+//
+// Every lemma here is proven from its hypotheses, with no axiom. `a >= b` is
+// `b <= a` and `a > b` is `b < a`, so either spelling matches a precondition.
+
+// <= is reflexive.
+lemma LeRefl(a: int):
+    prove (a <= a) with proof
+        use z3()
+
+// <= is antisymmetric.
+lemma LeAntisymm(a: int, b: int):
+    such that (a <= b)
+    such that (b <= a)
+
+    prove (a == b) with proof
+        use z3()
+
+// <= is transitive.
+lemma LeTrans(a: int, b: int, c: int):
+    such that (a <= b)
+    such that (b <= c)
+
+    prove (a <= c) with proof
+        use z3()
+
+// < is transitive.
+lemma LtTrans(a: int, b: int, c: int):
+    such that (a < b)
+    such that (b < c)
+
+    prove (a < c) with proof
+        use z3()
+
+// A chain of four, by two uses of LeTrans: the first proves a <= c, which
+// the second finds in the context.
+lemma LeTransFour(a: int, b: int, c: int, d: int):
+    such that (a <= b)
+    such that (b <= c)
+    such that (c <= d)
+
+    prove (a <= d) with proof
+        use LeTrans(a, b, c);
+        use LeTrans(a, c, d)
+
+// On int, a < b is a + 1 <= b.
+lemma LtIsSuccLe(a: int, b: int):
+    such that (a < b)
+
+    prove (a + 1 <= b) with proof
+        use z3()
+
+// A strict inequality is also a weak one.
+lemma LtIsLe(a: int, b: int):
+    such that (a < b)
+
+    prove (a <= b) with proof
+        use z3()

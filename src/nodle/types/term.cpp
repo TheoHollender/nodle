@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <stdexcept>
 #include <type_traits>
 
 using namespace nodle::types;
@@ -366,4 +367,45 @@ bool nodle::types::mentions(const TmP &term, std::size_t index) {
 std::string nodle::types::to_string(const TmP &term,
                                     std::vector<std::string> names) {
   return Printer(std::move(names)).print(term);
+}
+
+namespace {
+
+// `Node(x1, Node(x2, ... xn))`.
+template <typename Node>
+TmP nest_right(const std::vector<TmP> &xs,
+               const std::optional<nodle::io::SourceLocation> &location) {
+  if (xs.empty()) {
+    throw std::logic_error("a tuple has at least one component");
+  }
+  TmP result = xs.back();
+  for (auto it = xs.rbegin() + 1; it != xs.rend(); ++it) {
+    result = make(Node{*it, result}, location);
+  }
+  return result;
+}
+
+TmP length_literal(std::size_t n,
+                   const std::optional<nodle::io::SourceLocation> &location) {
+  return make(core::IntLit{static_cast<long long>(n)}, location);
+}
+
+} // namespace
+
+TmP nodle::types::tuple_value(
+    const std::vector<TmP> &values,
+    const std::optional<io::SourceLocation> &location) {
+  TmP length =
+      make(core::Refl{length_literal(values.size(), location)}, location);
+  return make(core::Pair{length, nest_right<core::Pair>(values, location)},
+              location);
+}
+
+TmP nodle::types::tuple_type(
+    const std::vector<TmP> &types,
+    const std::optional<io::SourceLocation> &location) {
+  TmP n = length_literal(types.size(), location);
+  TmP length = make(core::Eq{make(core::Int{}, location), n, n}, location);
+  return make(core::And{length, nest_right<core::And>(types, location)},
+              location);
 }

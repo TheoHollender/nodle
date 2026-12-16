@@ -204,4 +204,30 @@ bool mentions(const TmP &term, std::size_t index);
  */
 std::string to_string(const TmP &term, std::vector<std::string> names = {});
 
+// ==== Tuples ====
+//
+// A tuple of n components is the pair (length, values). The length is the
+// proof `Refl(n)`, so that the type `Eq(int, n, n)` carries n: `t.k` reads it
+// from the type of `t` even when `t` is a variable, and codegen erases it like
+// any proof. The values are nested to the right:
+//
+//     (a, b, c)  is  Pair(Refl(3), Pair(a, Pair(b, c)))
+//     (A, B, C)  is  And(Eq(int, 3, 3), And(A, And(B, C)))
+//
+// Since the length is stored, a nested tuple stays one component, and so does
+// a component whose type is itself a pair type, such as a refinement.
+
+/**
+ * The tuple of `values`, which must not be empty.
+ */
+TmP tuple_value(const std::vector<TmP> &values,
+                const std::optional<io::SourceLocation> &location = {});
+
+/**
+ * The type of the tuples whose components have the types `types`, which must
+ * not be empty.
+ */
+TmP tuple_type(const std::vector<TmP> &types,
+               const std::optional<io::SourceLocation> &location = {});
+
 } // namespace nodle::types

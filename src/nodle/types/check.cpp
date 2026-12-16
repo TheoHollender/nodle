@@ -441,38 +441,64 @@ Typed Checker::infer_field(const Ctx &ctx, const core::FieldS &node,
   return infer(ctx, make(core::App{member, object.term}, loc));
 }
 
-// Component `k` of a tuple with `n` components is `Fst (Snd^k e)`, or
-// `Snd^k e` for the last one.
+// A tuple `e` of `n` components is `(Refl(n), values)` (see `tuple_value`).
+// Component `k` is `Fst (Snd^k values)`, or `Snd^k values` for the last one,
+// where `values` is `Snd e`. The length is read from the type of `e`, so a
+// component that is itself a tuple or a refinement stays one component.
 Typed Checker::infer_projection(const Ctx &ctx, const core::ProjS &node,
                                 const TmP &term) {
   const Location &loc = term->location;
   Typed tuple = infer(ctx, node.tuple);
 
-  std::vector<ValP> components;
-  ValP type = tuple.type;
-  ValP value = eval(ctx, tuple.term);
-  while (ValP first = first_type(type)) {
-    components.push_back(first);
-    type = second_type(type, norm_.fst(value));
-    value = norm_.snd(value);
-  }
-  components.push_back(type);
-
-  if (components.size() == 1) {
+  std::optional<std::size_t> length = tuple_length(tuple.type);
+  if (!length) {
     fail(loc, show(ctx, tuple.type) + " is not a tuple");
   }
-  if (node.index >= components.size()) {
+  if (node.index >= *length) {
     fail(loc, show(ctx, tuple.type) + " has no component " +
                   std::to_string(node.index));
   }
-  TmP result = tuple.term;
+
+  // The values, then one step to the right per component before `k`.
+  ValP value = eval(ctx, tuple.term);
+  ValP type = second_type(tuple.type, norm_.fst(value));
+  value = norm_.snd(value);
+  TmP result = make(core::Snd{tuple.term}, loc);
   for (std::size_t i = 0; i < node.index; i++) {
+    type = second_type(type, norm_.fst(value));
+    value = norm_.snd(value);
     result = make(core::Snd{result}, loc);
   }
-  if (node.index + 1 < components.size()) {
-    result = make(core::Fst{result}, loc);
+  if (node.index + 1 < *length) {
+    return {make(core::Fst{result}, loc), first_type(type)};
   }
-  return {result, components[node.index]};
+  return {result, type};
+}
+
+std::optional<std::size_t> Checker::tuple_length(const ValP &type) {
+  // `tuple_type` builds `And(Eq(int, n, n), values)`, with `values` nested
+  // `And`s.
+  const auto *tuple = args_of(type, Ctor::And);
+  const auto *eq = tuple == nullptr ? nullptr : args_of((*tuple)[0], Ctor::Eq);
+  if (eq == nullptr || !is((*eq)[0], Ctor::Int)) {
+    return std::nullopt;
+  }
+  const auto *lhs = (*eq)[1]->as<val::IntLit>();
+  const auto *rhs = (*eq)[2]->as<val::IntLit>();
+  if (lhs == nullptr || rhs == nullptr || lhs->value != rhs->value ||
+      lhs->value < 1) {
+    return std::nullopt;
+  }
+  // The values must have the shape the length announces.
+  ValP values = (*tuple)[1];
+  for (long long i = 1; i < lhs->value; i++) {
+    if (const auto *both = args_of(values, Ctor::And)) {
+      values = (*both)[1];
+    } else {
+      return std::nullopt;
+    }
+  }
+  return static_cast<std::size_t>(lhs->value);
 }
 
 TmP Checker::check_lambda(const Ctx &ctx, const core::Lam &node,
@@ -574,6 +600,8 @@ TmP Checker::search(const Ctx &ctx, const TmP &proof, const ValP &value,
 // ==== Globals ====
 
 CheckedGlobal Checker::definition(const TmP &type, const TmP &value) {
+  // Each global gets the whole fuel: the bound is per definition, not per run.
+  norm_.refuel();
   Ctx empty;
   TmP checked_type = check_type(empty, type);
   if (value == nullptr) {

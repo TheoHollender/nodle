@@ -215,12 +215,19 @@ TEST_F(Elaboration, CallsBecomeNestedApplications) {
   EXPECT_EQ(term(*call("f")), "f");
 }
 
-TEST_F(Elaboration, TuplesArePairsAsValuesAndAndsAsTypes) {
+TEST_F(Elaboration, TuplesStoreTheirLengthFirst) {
   ETuple values(loc(), exprs(num(1), num(2), num(3)), loc());
-  EXPECT_EQ(term(values), "Pair(1, Pair(2, 3))");
+  EXPECT_EQ(term(values), "Pair(Refl(3), Pair(1, Pair(2, 3)))");
 
   ETuple types(loc(), exprs(var("int"), var("bool")), loc());
-  EXPECT_EQ(type(types), "And(int, bool)");
+  EXPECT_EQ(type(types), "And(Eq(int, 2, 2), And(int, bool))");
+
+  // (1, (2, 3)) keeps both lengths, so it differs from (1, 2, 3).
+  ETuple nested(loc(),
+                exprs(num(1), std::make_unique<ETuple>(
+                                  loc(), exprs(num(2), num(3)), loc())),
+                loc());
+  EXPECT_EQ(term(nested), "Pair(Refl(2), Pair(1, Pair(Refl(2), Pair(2, 3))))");
 
   EXPECT_THROW(Elaborator(globals_).term(ETuple(loc(), {}, loc())), ElabError);
 }
@@ -269,7 +276,7 @@ TEST_F(Elaboration, TupleTypeInABinderIsAnAnd) {
       params(param("p", std::make_unique<ETuple>(
                             loc(), exprs(var("int"), var("int")), loc()))),
       var("bool"));
-  EXPECT_EQ(type(forall), "(And(int, int) -> bool)");
+  EXPECT_EQ(type(forall), "(And(Eq(int, 2, 2), And(int, int)) -> bool)");
 }
 
 TEST_F(Elaboration, ExistsLambdaAndAnnotation) {
@@ -292,7 +299,10 @@ TEST_F(Elaboration, ScopeIsRestoredAfterABinder) {
       std::make_unique<Lambda>(loc(), params(param("x", var("int"))), var("x"));
   ETuple pair(loc(), exprs(std::move(lambda), var("x")), loc());
   TmP t = Elaborator(globals_, {"x"}).term(pair);
-  EXPECT_EQ(t->as<core::Pair>()->snd->as<core::Var>()->index, 0u);
+  // (length, Pair(lambda, x))
+  const auto *values = t->as<core::Pair>()->snd->as<core::Pair>();
+  ASSERT_NE(values, nullptr);
+  EXPECT_EQ(values->snd->as<core::Var>()->index, 0u);
 }
 
 TEST_F(Elaboration, ScopeIsRestoredAfterAnError) {

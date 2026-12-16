@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -73,7 +75,8 @@ public:
   // equality between convertible sides, or the `prove` tactic. Null if none.
   TmP prove(const Ctx &ctx, const ValP &goal);
 
-  // A global `value : type`, both closed. `value` may be null.
+  // A global `value : type`, both closed. `value` may be null. The fuel of
+  // evaluation is refilled first, so each global has the whole budget.
   CheckedGlobal definition(const TmP &type, const TmP &value);
 
   ValP eval(const Ctx &ctx, const TmP &term);
@@ -116,6 +119,9 @@ private:
   Typed infer_field(const Ctx &ctx, const core::FieldS &node, const TmP &term);
   Typed infer_projection(const Ctx &ctx, const core::ProjS &node,
                          const TmP &term);
+  // The number of components of a tuple of type `type` (see `tuple_type`),
+  // or empty if `type` is not a tuple type.
+  std::optional<std::size_t> tuple_length(const ValP &type);
   TmP check_lambda(const Ctx &ctx, const core::Lam &node, const TmP &term,
                    const ValP &expected);
 

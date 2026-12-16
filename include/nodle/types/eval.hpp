@@ -75,6 +75,10 @@ public:
 
   std::size_t fuel() const { return fuel_; }
 
+  // Sets the fuel back to `fuel`, so that each top-level check gets its own
+  // budget instead of sharing one over the whole run.
+  void refuel(std::size_t fuel = default_fuel) { fuel_ = fuel; }
+
 private:
   const Globals &globals_;
   std::size_t fuel_;

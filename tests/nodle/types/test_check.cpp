@@ -203,20 +203,73 @@ TEST_F(Check, SigmaPairsAndProjections) {
 }
 
 TEST_F(Check, TuplesAndProjections) {
-  bind("t",
-       make(core::And{int_type(), make(core::And{bool_type(), int_type()})}));
+  // t: (int, bool, int), which is (length, values)
+  bind("t", tuple_type({int_type(), bool_type(), int_type()}));
   auto proj = [](std::size_t k) { return make(core::ProjS{var(0), k}); };
-  EXPECT_EQ(type_of(pair(lit(1), pair(boolean(true), lit(3)))),
-            "And(int, And(bool, int))");
-  EXPECT_EQ(inferred(proj(0)), "Fst(t)");
-  EXPECT_EQ(inferred(proj(1)), "Fst(Snd(t))");
+  EXPECT_EQ(type_of(tuple_value({lit(1), boolean(true), lit(3)})),
+            "And(Eq(int, 3, 3), And(int, And(bool, int)))");
+  EXPECT_EQ(inferred(proj(0)), "Fst(Snd(t))");
+  EXPECT_EQ(type_of(proj(0)), "int");
+  EXPECT_EQ(inferred(proj(1)), "Fst(Snd(Snd(t)))");
   EXPECT_EQ(type_of(proj(1)), "bool");
-  EXPECT_EQ(inferred(proj(2)), "Snd(Snd(t))");
+  EXPECT_EQ(inferred(proj(2)), "Snd(Snd(Snd(t)))");
+  EXPECT_EQ(type_of(proj(2)), "int");
   EXPECT_EQ(infer_error(proj(3)),
-            "And(int, And(bool, int)) has no component 3");
+            "And(Eq(int, 3, 3), And(int, And(bool, int))) has no component 3");
 
   bind("n", int_type());
   EXPECT_EQ(infer_error(make(core::ProjS{var(0), 0})), "int is not a tuple");
+}
+
+TEST_F(Check, ATupleLiteralIsProjectedThroughItsValue) {
+  TmP literal = tuple_value({lit(1), boolean(true), lit(3)});
+  EXPECT_EQ(type_of(make(core::ProjS{literal, 1})), "bool");
+  EXPECT_EQ(
+      checker()
+          .normalizer()
+          .normalize({},
+                     checker().infer(ctx_, make(core::ProjS{literal, 2})).term)
+          ->as<core::IntLit>()
+          ->value,
+      3);
+}
+
+TEST_F(Check, ANestedTupleIsOneComponent) {
+  // t: (int, (bool, int)): t.1 is the inner tuple, not its first value.
+  TmP inner = tuple_type({bool_type(), int_type()});
+  bind("t", tuple_type({int_type(), inner}));
+  EXPECT_EQ(type_of(make(core::ProjS{var(0), 1})),
+            "And(Eq(int, 2, 2), And(bool, int))");
+  EXPECT_EQ(infer_error(make(core::ProjS{var(0), 2})),
+            "And(Eq(int, 2, 2), And(int, And(Eq(int, 2, 2), And(bool, int)))) "
+            "has no component 2");
+  // (t.1).0 is the bool
+  TmP inner_first = make(core::ProjS{make(core::ProjS{var(0), 1}), 0});
+  EXPECT_EQ(type_of(inner_first), "bool");
+}
+
+TEST_F(Check, ARefinedComponentIsOneComponent) {
+  // t: (int, {x: int | 0 <= x}): t.1 is the refinement, and there is no t.2.
+  TmP refined = sigma("x", int_type(), le(lit(0), var(0)));
+  bind("t", tuple_type({int_type(), refined}));
+  EXPECT_EQ(type_of(make(core::ProjS{var(0), 1})),
+            "(exists (x: int). Le(0, x))");
+  EXPECT_EQ(infer_error(make(core::ProjS{var(0), 2})),
+            "And(Eq(int, 2, 2), And(int, (exists (x: int). Le(0, x)))) has "
+            "no component 2");
+}
+
+TEST_F(Check, APairThatIsNotATupleHasNoProjection) {
+  // A plain And, or a length that does not match the values, is not a tuple.
+  bind("p", make(core::And{int_type(), bool_type()}));
+  EXPECT_EQ(infer_error(make(core::ProjS{var(0), 0})),
+            "And(int, bool) is not a tuple");
+
+  TmP three = lit(3);
+  bind("q", make(core::And{make(core::Eq{int_type(), three, three}),
+                           make(core::And{int_type(), int_type()})}));
+  EXPECT_EQ(infer_error(make(core::ProjS{var(0), 0})),
+            "And(Eq(int, 3, 3), And(int, int)) is not a tuple");
 }
 
 TEST_F(Check, FieldsOfAClass) {
@@ -315,6 +368,19 @@ TEST_F(Check, RefinedDefinitionUsesItsParameterAsAnInt) {
   EXPECT_EQ(to_string(def.type), "((exists (x: int). Lt(0, x)) -> int)");
   EXPECT_EQ(to_string(def.value),
             "(fun (x: (exists (x: int). Lt(0, x))) => (Fst(x) - 1))");
+}
+
+TEST_F(Check, EachDefinitionHasTheWholeFuel) {
+  // Each definition unfolds `one` once: with one budget for the whole run,
+  // the default fuel would run out before the last of them.
+  globals_["one"] = {int_type(), lit(1), true};
+  Checker c = checker();
+  TmP type = eq(global("one"), lit(1));
+  TmP proof = make(core::Refl{lit(1)});
+  for (std::size_t i = 0; i < Normalizer::default_fuel + 10; i++) {
+    c.definition(type, proof);
+  }
+  EXPECT_EQ(c.normalizer().fuel(), Normalizer::default_fuel - 1);
 }
 
 TEST_F(Check, ElaboratedTermsEvaluate) {

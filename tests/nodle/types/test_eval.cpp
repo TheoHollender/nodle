@@ -140,6 +140,20 @@ TEST_F(Eval, EachUnfoldingCostsFuel) {
   EXPECT_EQ(norm.fuel(), 8u);
 }
 
+TEST_F(Eval, RefuelRestoresTheBudget) {
+  globals_["one"] = {int_type(), lit(1), true};
+  Normalizer norm(globals_, 1);
+  norm.eval({}, global("one"));
+  EXPECT_EQ(norm.fuel(), 0u);
+  EXPECT_THROW(norm.eval({}, global("one")), KernelError);
+
+  norm.refuel(5);
+  EXPECT_EQ(norm.fuel(), 5u);
+  norm.refuel();
+  EXPECT_EQ(norm.fuel(), Normalizer::default_fuel);
+  EXPECT_NO_THROW(norm.eval({}, global("one")));
+}
+
 // ==== Other computation rules ====
 
 TEST_F(Eval, LetBindsItsValue) {

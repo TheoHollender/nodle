@@ -29,6 +29,10 @@ struct GlobalEntry {
   bool sees_class_body = false;
   // For a lemma or an axiom: its declaration, whose proof gives its value.
   const ast::LemmaDecl *lemma = nullptr;
+  // For the lemma `C.prove.k` of a `prove` member: the member, and the class
+  // `C`, whose invariants its proof may use.
+  const ast::Prove *proof = nullptr;
+  const ast::ClassDecl *owner = nullptr;
 };
 
 /**

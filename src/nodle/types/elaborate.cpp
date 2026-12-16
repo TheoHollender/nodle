@@ -604,6 +604,7 @@ struct ClassMembers {
   std::vector<const ast::Expression *> invariants;
   std::vector<const ast::ValDef *> derived;
   std::vector<const ast::Function *> methods;
+  std::vector<const ast::Prove *> proofs;
 
   std::vector<std::string> names() const {
     std::vector<std::string> result;
@@ -639,6 +640,8 @@ ClassMembers class_members(const ast::ClassDecl &decl) {
       members.derived.push_back(derived);
     } else if (const auto *method = dynamic_cast<const ast::Method *>(m)) {
       members.methods.push_back(&method->fn);
+    } else if (const auto *prove = dynamic_cast<const ast::Prove *>(m)) {
+      members.proofs.push_back(prove);
     } else {
       throw Unchecked(m->source_location, "this class member is not checked");
     }
@@ -675,11 +678,20 @@ Elaborator::Elaborator(const GlobalNames &globals,
     : globals_(globals), scope_(std::move(scope)) {}
 
 TmP Elaborator::term(const ast::Expression &expression) {
-  return ElabVisitor(globals_, scope_).term(expression);
+  ElabVisitor visitor(globals_, scope_);
+  visitor.enter_class(class_name_, class_members_);
+  return visitor.term(expression);
 }
 
 TmP Elaborator::type(const ast::Type &type) {
-  return ElabVisitor(globals_, scope_).type(type);
+  ElabVisitor visitor(globals_, scope_);
+  visitor.enter_class(class_name_, class_members_);
+  return visitor.type(type);
+}
+
+void Elaborator::enter_class(const ast::ClassDecl &decl) {
+  class_name_ = decl.name;
+  class_members_ = class_members(decl).names();
 }
 
 Definition Elaborator::function(const ast::Function &fn) {
@@ -775,6 +787,13 @@ Elaborator::class_declaration(const ast::ClassDecl &decl) {
   for (const auto *method : members.methods) {
     Definition fn = function_definition(visitor, *method);
     add_member(method->name, fn.type, fn.value, false);
+  }
+  for (std::size_t i = 0; i < members.proofs.size(); i++) {
+    const ast::Prove *prove = members.proofs[i];
+    result.push_back({name + ".prove." + std::to_string(i + 1),
+                      GlobalKind::Lemma,
+                      self.wrap<core::Pi>(visitor.type(*prove->goal), loc),
+                      nullptr, false, prove});
   }
   return result;
 }

@@ -267,3 +267,78 @@ TEST_F(Script, AnEqualityGoalIsProvedByComputation) {
 
   EXPECT_EQ(messages(), Messages{});
 }
+
+// ---- `prove` members of classes ----------------------------------------
+
+// `such that` clauses order the fields; `proof` proves x <= z from them.
+std::string sorted(const std::string &proof) {
+  return "class Sorted(x: int, y: int, z: int):\n"
+         "    val sum: int = x + y + z\n"
+         "    such that (x <= y)\n"
+         "    such that (y <= z)\n"
+         "    prove (x <= z) with proof\n" +
+         proof;
+}
+
+TEST_F(Script, AProveMemberUsesTheInvariantsOfItsClass) {
+  check_source(le_trans + sorted("        use LeTrans(x, y, z)\n"));
+
+  EXPECT_EQ(messages(), Messages{});
+  ASSERT_EQ(globals_.count("Sorted.prove.1"), 1u);
+  EXPECT_EQ(to_string(globals_["Sorted.prove.1"].type),
+            "(forall (self: Sorted). Le(Sorted.x(self), Sorted.z(self)))");
+  EXPECT_NE(globals_["Sorted.prove.1"].value, nullptr);
+}
+
+TEST_F(Script, AProveMemberCanUseZ3) {
+  check_source(sorted("        use z3()\n"));
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["Sorted.prove.1"].value, nullptr);
+}
+
+TEST_F(Script, AProveMemberSeesTheOtherMembers) {
+  check_source("class Sorted(x: int, y: int):\n"
+               "    val sum: int = x + y\n"
+               "    such that (0 <= x)\n"
+               "    such that (x <= y)\n"
+               "    prove (y <= sum) with proof\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["Sorted.prove.1"].value, nullptr);
+}
+
+TEST_F(Script, AProveMemberWithoutTheFactsIsAnError) {
+  check_source(le_trans + "class Pair(x: int, y: int):\n"
+                          "    such that (x <= y)\n"
+                          "    prove (y <= x) with proof\n"
+                          "        use LeTrans(y, x, y)\n");
+
+  ASSERT_EQ(messages().size(), 1u);
+  EXPECT_EQ(messages()[0].rfind("missing precondition ", 0), 0u)
+      << messages()[0];
+  EXPECT_EQ(globals_["Pair.prove.1"].value, nullptr);
+}
+
+TEST_F(Script, AProveMemberCannotAssumeAnAxiom) {
+  check_source(sorted("        use axiom()\n"));
+
+  EXPECT_EQ(messages(),
+            Messages{"`use axiom()` is only allowed as the whole proof of a "
+                     "lemma"});
+}
+
+TEST_F(Script, ALemmaCanUseTheFieldsOfAClassParameter) {
+  // The fact `p.x <= 2` has the normal form `Le(Fst(p), 2)`.
+  check_source(le_trans + "class P(x: int):\n"
+                          "    val y: int = x\n"
+                          "lemma L(p: P):\n"
+                          "    such that (p.x <= 1)\n"
+                          "    such that (1 <= 2)\n"
+                          "    prove (p.x <= 2) with proof\n"
+                          "        use LeTrans(p.x, 1, 2)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["L"].value, nullptr);
+}

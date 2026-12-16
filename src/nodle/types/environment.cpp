@@ -154,9 +154,15 @@ void Environment::define_class(const ast::ClassDecl &decl,
                                Diagnostics &diagnostics) {
   try {
     for (NamedDefinition &global : Elaborator(names_).class_declaration(decl)) {
-      push({std::move(global.name), global.kind, std::move(global.type),
-            std::move(global.value), decl.source_location,
-            global.sees_class_body});
+      if (global.proof != nullptr) {
+        push({std::move(global.name), global.kind, std::move(global.type),
+              nullptr, global.proof->source_location, false, nullptr,
+              global.proof, &decl});
+      } else {
+        push({std::move(global.name), global.kind, std::move(global.type),
+              std::move(global.value), decl.source_location,
+              global.sees_class_body});
+      }
     }
   } catch (const Unchecked &err) {
     diagnostics.warning(err.location,

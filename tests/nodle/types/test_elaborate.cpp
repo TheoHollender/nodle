@@ -638,9 +638,19 @@ TEST_F(ClassElaboration, MethodsMayMentionTheClass) {
             "(fun (other: Point) => other))");
 }
 
-TEST_F(ClassElaboration, ProveInAClassIsUnchecked) {
+TEST_F(ClassElaboration, AProveMemberIsALemmaOnSelfWithoutValue) {
   ClassDecl decl = point();
   add(decl, std::make_unique<Prove>(loc(), std::make_unique<EBool>(loc(), true),
                                     Proof{}));
-  EXPECT_EQ(unchecked(decl), "this class member is not checked");
+  const auto *prove = dynamic_cast<const Prove *>(decl.members.back().get());
+
+  std::vector<nodle::types::NamedDefinition> defs =
+      Elaborator(globals_).class_declaration(decl);
+
+  const nodle::types::NamedDefinition &lemma = defs.back();
+  EXPECT_EQ(lemma.name, "Point.prove.1");
+  EXPECT_EQ(lemma.kind, nodle::types::GlobalKind::Lemma);
+  EXPECT_EQ(nodle::types::to_string(lemma.type), "(Point -> true)");
+  EXPECT_EQ(lemma.value, nullptr);
+  EXPECT_EQ(lemma.proof, prove);
 }

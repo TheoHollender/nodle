@@ -31,9 +31,13 @@ std::size_t precondition_count(const ast::LemmaDecl &lemma) {
       });
 }
 
-// The first `use name(...)` of the proof of `lemma`, or null if none.
-const ast::Use *find_use(const ast::LemmaDecl &lemma, const std::string &name) {
-  const ast::Prove *prove = prove_clause(lemma);
+// The proof of a lemma, or of a `prove` member of a class. Null if none.
+const ast::Prove *proof_of(const GlobalEntry &entry) {
+  return entry.lemma != nullptr ? prove_clause(*entry.lemma) : entry.proof;
+}
+
+// The first `use name(...)` of `prove`, or null if none.
+const ast::Use *find_use(const ast::Prove *prove, const std::string &name) {
   if (prove == nullptr) {
     return nullptr;
   }
@@ -54,20 +58,48 @@ struct Step {
   TmP value;
 };
 
+// The number of `such that` clauses of `decl`, and of its value fields: its
+// parameters and its `val`s without initializer.
+std::pair<std::size_t, std::size_t> class_shape(const ast::ClassDecl &decl) {
+  std::size_t invariants = 0, values = decl.params.size();
+  for (const auto &member : decl.members) {
+    invariants += dynamic_cast<const ast::SuchThat *>(member.get()) != nullptr;
+    values += dynamic_cast<const ast::ValDecl *>(member.get()) != nullptr;
+  }
+  return {invariants, values};
+}
+
+// `record.index` among `count` fields: `Fst (Snd^index record)`, or
+// `Snd^index record` for the last one.
+TmP component(TmP record, std::size_t index, std::size_t count) {
+  for (std::size_t i = 0; i < index; i++) {
+    record = make(core::Snd{record});
+  }
+  return index + 1 < count ? make(core::Fst{record}) : record;
+}
+
 class ScriptBuilder {
 public:
-  ScriptBuilder(const Environment &env, const Globals &globals, Smt &smt)
-      : env_(env), globals_(globals), smt_(smt), checker_(globals) {}
+  // `globals` sees each class as opaque, as the source does; `unfolded` sees
+  // its body (see `unfold_classes`).
+  ScriptBuilder(const Environment &env, const Globals &globals,
+                const Globals &unfolded, Smt &smt)
+      : env_(env), globals_(globals), unfolded_(unfolded), smt_(smt),
+        checker_(globals) {}
 
   TmP build(const GlobalEntry &entry) {
-    const ast::LemmaDecl &lemma = *entry.lemma;
     const TmP &statement = globals_.at(entry.name).type;
 
     // The parameters and the hypotheses, as the binders of the proof term.
     std::vector<std::pair<std::string, TmP>> binders;
     TmP type = statement;
     goal_ = checker_.eval(ctx_, statement);
-    std::size_t arity = lemma.params.size() + precondition_count(lemma);
+    // A lemma binds its parameters and hypotheses; a `prove` member of a
+    // class binds `self`, then its invariants.
+    std::size_t arity =
+        entry.lemma != nullptr
+            ? entry.lemma->params.size() + precondition_count(*entry.lemma)
+            : 1;
     for (std::size_t i = 0; i < arity; i++) {
       const auto *pi = type->as<core::Pi>();
       const auto *pi_value = goal_->as<val::Pi>();
@@ -76,8 +108,12 @@ public:
       ctx_ = ctx_.bind(pi_value->name, pi_value->domain);
       goal_ = checker_.normalizer().apply(pi_value->codomain, ctx_.env.back());
     }
+    owner_ = entry.owner;
+    if (owner_ != nullptr) {
+      bind_invariants(*owner_);
+    }
 
-    const ast::Prove &prove = *prove_clause(lemma);
+    const ast::Prove &prove = *proof_of(entry);
     for (const auto &use : prove.proof) {
       step(*use);
     }
@@ -99,11 +135,15 @@ public:
 private:
   const Environment &env_;
   const Globals &globals_;
+  const Globals &unfolded_;
   Smt &smt_;
   Checker checker_;
   Ctx ctx_;
   ValP goal_;
   std::vector<Step> steps_;
+  // For a `prove` member: its class.
+  const ast::ClassDecl *owner_ = nullptr;
+  std::size_t uses_ = 0;
 
   // The lemma that `use` names.
   const GlobalEntry &used_lemma(const ast::Use &use) const {
@@ -121,9 +161,45 @@ private:
     return *used;
   }
 
-  // `let hK: type = term`, a new fact for the steps after it.
-  void bind(const TmP &term, const ValP &type) {
-    std::string name = "h" + std::to_string(steps_.size() + 1);
+  // The invariants of `self`, the only variable, as the facts `inv1`...: the
+  // last components of its record, read with the class unfolded. The opaque
+  // view of the class used for the rest cannot see them.
+  void bind_invariants(const ast::ClassDecl &owner) {
+    auto [invariants, values] = class_shape(owner);
+    std::size_t count = values + invariants;
+    Normalizer norm(unfolded_);
+    ValP record = ctx_.env[0];
+    ValP type = norm.eval({}, make(core::Global{owner.name}));
+    for (std::size_t i = 0; i < count; i++) {
+      // The type of component i, and of the record of the ones after it.
+      ValP field_type = type;
+      if (i + 1 < count) {
+        const auto *sigma = type->as<val::Sigma>();
+        if (sigma == nullptr) {
+          throw std::logic_error("a class is not a Sigma of its fields");
+        }
+        field_type = sigma->fst_type;
+        type = norm.apply(sigma->snd_type, norm.fst(record));
+        record = norm.snd(record);
+      }
+      if (i >= values) {
+        bind(component(var(0), i, count), field_type,
+             "inv" + std::to_string(i - values + 1));
+      }
+    }
+  }
+
+  // The variable at `level`, as a term in the current context.
+  TmP var(std::size_t level) const {
+    return make(core::Var{ctx_.level() - 1 - level});
+  }
+
+  // `let name: type = term`, a new fact for the steps after it. The K-th
+  // `use` is named `hK`.
+  void bind(const TmP &term, const ValP &type, std::string name = "") {
+    if (name.empty()) {
+      name = "h" + std::to_string(++uses_);
+    }
     ValP value = checker_.eval(ctx_, term);
     steps_.push_back(
         {name, checker_.normalizer().quote(ctx_.level(), type), term});
@@ -158,6 +234,10 @@ private:
       z3_step(use);
       return;
     }
+    if (use.name == "axiom") {
+      fail(use.source_location,
+           "`use axiom()` is only allowed as the whole proof of a lemma");
+    }
     const io::SourceLocation &loc = use.source_location;
     const GlobalEntry &used = used_lemma(use);
     std::size_t params = used.lemma->params.size();
@@ -175,6 +255,9 @@ private:
     ValP type = fn.type;
 
     Elaborator elaborator(env_.names(), ctx_.names);
+    if (owner_ != nullptr) {
+      elaborator.enter_class(*owner_);
+    }
     std::string call = use.name + "(";
     for (std::size_t i = 0; i < params; i++) {
       const auto *pi = type->as<val::Pi>();
@@ -212,7 +295,7 @@ public:
   std::vector<bool> run() {
     const auto &entries = env_.globals();
     for (std::size_t i = 0; i < entries.size(); i++) {
-      if (entries[i].lemma != nullptr && state_[i] == State::New) {
+      if (proof_of(entries[i]) != nullptr && state_[i] == State::New) {
         visit(i);
       }
     }
@@ -235,7 +318,7 @@ private:
   void visit(std::size_t node) {
     state_[node] = State::OnStack;
     stack_.push_back(node);
-    if (const ast::Prove *prove = prove_clause(*env_.globals()[node].lemma)) {
+    if (const ast::Prove *prove = proof_of(env_.globals()[node])) {
       for (const auto &use : prove->proof) {
         const GlobalEntry *used = env_.find(use->name);
         if (used == nullptr || used->lemma == nullptr) {
@@ -273,9 +356,22 @@ private:
 
 } // namespace
 
+Globals unfold_classes(const Environment &env, const Globals &globals) {
+  Globals unfolded = globals;
+  for (const GlobalEntry &entry : env.globals()) {
+    auto it = unfolded.find(entry.name);
+    if (entry.kind == GlobalKind::Class && it != unfolded.end() &&
+        it->second.value != nullptr) {
+      it->second.transparent = true;
+    }
+  }
+  return unfolded;
+}
+
 CheckedGlobal prove_lemma(const GlobalEntry &entry, const Environment &env,
-                          const Globals &globals, Smt &smt) {
-  TmP value = ScriptBuilder(env, globals, smt).build(entry);
+                          const Globals &globals, const Globals &unfolded,
+                          Smt &smt) {
+  TmP value = ScriptBuilder(env, globals, unfolded, smt).build(entry);
   // The kernel replays each `Oracle` from the hypotheses it lists.
   Tactics tactics;
   tactics.verify = [&smt](const Ctx &ctx, const ValP &goal,
@@ -283,8 +379,8 @@ CheckedGlobal prove_lemma(const GlobalEntry &entry, const Environment &env,
     return cert != nullptr &&
            smt.prove(ctx, goal, cert).status == SmtResult::Status::Proved;
   };
-  return Checker(globals, std::move(tactics))
-      .definition(globals.at(entry.name).type, value);
+  return Checker(unfolded, std::move(tactics))
+      .definition(unfolded.at(entry.name).type, value);
 }
 
 std::size_t ProofStats::z3_proofs(const io::SourceFile &file) const {
@@ -295,24 +391,28 @@ std::size_t ProofStats::z3_proofs(const io::SourceFile &file) const {
 ProofStats check_proofs(const Environment &env, Globals &globals,
                         Diagnostics &diagnostics, unsigned rlimit) {
   ProofStats stats;
-  Normalizer norm(globals);
+  const auto &entries = env.globals();
+
+  // Only the statements of lemmas are needed, so the copy does not see the
+  // proofs stored below.
+  Globals unfolded = unfold_classes(env, globals);
+  Normalizer norm(unfolded);
   Smt smt(norm, rlimit);
   std::vector<bool> circular = ProofCycles(env, diagnostics).run();
-  const auto &entries = env.globals();
   for (std::size_t i = 0; i < entries.size(); i++) {
     const GlobalEntry &entry = entries[i];
     auto it = globals.find(entry.name);
-    // An axiom has no proof; a `use axiom()` elsewhere is reported by the
-    // environment.
-    if (entry.kind != GlobalKind::Lemma || entry.lemma == nullptr ||
+    // An axiom has no proof. In a lemma, a `use axiom()` that is not the
+    // whole proof is reported by the environment.
+    const ast::Prove *proof = proof_of(entry);
+    if (entry.kind != GlobalKind::Lemma || proof == nullptr ||
         it == globals.end() || circular[i] ||
-        find_use(*entry.lemma, "axiom") != nullptr ||
-        prove_clause(*entry.lemma) == nullptr) {
+        (entry.lemma != nullptr && find_use(proof, "axiom") != nullptr)) {
       continue;
     }
     try {
       norm.refuel();
-      TmP value = prove_lemma(entry, env, globals, smt).value;
+      TmP value = prove_lemma(entry, env, globals, unfolded, smt).value;
       it->second.value = value;
       it->second.transparent = false;
       for (const TmP &sub : subterms(value)) {

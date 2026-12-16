@@ -135,6 +135,10 @@ std::vector<LexerRule> nodle::lexer::rules::create_all_rules() {
       create_string_rule("override", K_OVERRIDE),
       create_string_rule("method", K_METHOD),
 
+      create_string_rule("forall", K_FORALL),
+      create_string_rule("exists", K_EXISTS),
+      create_string_rule("fun", K_FUN),
+
       create_string_rule("!", O_NOT),
       create_string_rule("+", O_PLUS),
       create_string_rule("-", O_MINUS),
@@ -160,6 +164,8 @@ std::vector<LexerRule> nodle::lexer::rules::create_all_rules() {
       create_string_rule("=", D_ASSIGN),
       create_string_rule("--", D_EDGE),
       create_string_rule("|", D_PIPE),
+      create_string_rule("->", D_ARROW),
+      create_string_rule("=>", D_FAT_ARROW),
 
       create_comment_rule("//", COMMENT),
       create_identifier_rule(I_IDENTIFIER),

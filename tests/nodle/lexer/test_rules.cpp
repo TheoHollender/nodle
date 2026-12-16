@@ -406,6 +406,10 @@ const std::vector<Expected> kKeywords = {
     {"use", K_USE},
     {"def", K_DEF},
     {"override", K_OVERRIDE},
+    {"method", K_METHOD},
+    {"forall", K_FORALL},
+    {"exists", K_EXISTS},
+    {"fun", K_FUN},
 };
 
 const std::vector<Expected> kOperators = {
@@ -420,6 +424,7 @@ const std::vector<Expected> kDelimiters = {
     {"(", D_LPAREN}, {")", D_RPAREN}, {".", D_DOT},
     {",", D_COMMA},  {":", D_COLON},  {";", D_SEMICOLON},
     {"=", D_ASSIGN}, {"--", D_EDGE},  {"|", D_PIPE},
+    {"->", D_ARROW}, {"=>", D_FAT_ARROW},
 };
 
 void expect_all_lex_to(const std::vector<LexerRule> &rules,

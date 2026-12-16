@@ -53,6 +53,11 @@ enum TokenType {
   K_OVERRIDE,
   K_METHOD,
 
+  // quantifiers and lambdas
+  K_FORALL, // forall x: T. body
+  K_EXISTS, // exists x: T. body
+  K_FUN,    // fun x: T => body
+
   // ==== OPERANDS ====
   O_NOT,
   O_PLUS,
@@ -80,6 +85,8 @@ enum TokenType {
   D_ASSIGN,
   D_EDGE,
   D_PIPE,
+  D_ARROW,     // `->`: function types and graph edges
+  D_FAT_ARROW, // `=>`: lambda bodies
 
   // ==== MISC ====
   COMMENT,

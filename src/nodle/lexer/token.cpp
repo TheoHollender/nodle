@@ -75,6 +75,14 @@ std::ostream &operator<<(std::ostream &os, TokenType tt) {
     return os << "K_DEF";
   case K_OVERRIDE:
     return os << "K_OVERRIDE";
+  case K_METHOD:
+    return os << "K_METHOD";
+  case K_FORALL:
+    return os << "K_FORALL";
+  case K_EXISTS:
+    return os << "K_EXISTS";
+  case K_FUN:
+    return os << "K_FUN";
   case O_NOT:
     return os << "O_NOT";
   case O_PLUS:
@@ -123,6 +131,10 @@ std::ostream &operator<<(std::ostream &os, TokenType tt) {
     return os << "D_EDGE";
   case D_PIPE:
     return os << "D_PIPE";
+  case D_ARROW:
+    return os << "D_ARROW";
+  case D_FAT_ARROW:
+    return os << "D_FAT_ARROW";
   case COMMENT:
     return os << "COMMENT";
   case END_OF_FILE:

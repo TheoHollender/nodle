@@ -2,6 +2,7 @@
 #include "nodle/ast/printer.hpp"
 #include "nodle/cli/runner.hpp"
 #include "nodle/parser/graph/print.hpp"
+#include "nodle/parser/parser.hpp"
 
 namespace nodle::cli {
 

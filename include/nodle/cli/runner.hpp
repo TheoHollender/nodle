@@ -7,6 +7,8 @@
 #include "nodle/lexer/token.hpp"
 
 #include <argparse/argparse.hpp>
+#include <memory>
+#include <vector>
 
 namespace nodle::cli {
 
@@ -34,7 +36,7 @@ struct RunnerCLI {
    *
    * @param file the source file of the tokens
    * @param tokens the list of tokens from the lexer
-   * @return whether the pipeline may continue.
+   * @return whether the later runners and stages may run on this file.
    */
   virtual bool on_lexer(const nodle::io::SourceFile::Ptr &file,
                         const nodle::lexer::Tokens &tokens) {
@@ -48,7 +50,7 @@ struct RunnerCLI {
    *
    * @param file the source file of the program AST
    * @param program the program AST
-   * @return whether the pipeline may continue.
+   * @return whether the later runners and stages may run on this file.
    */
   virtual bool on_parser(const nodle::io::SourceFile::Ptr &file,
                          const nodle::ast::Program &program) {
@@ -56,6 +58,16 @@ struct RunnerCLI {
     (void)program;
     return true;
   }
+
+  /**
+   * Called once, after every file went through the pipeline. The programs
+   * passed to `on_parser` are still alive during this call.
+   *
+   * @return whether the run succeeded.
+   */
+  virtual bool on_finish() { return true; }
 };
+
+using Runners = std::vector<std::shared_ptr<RunnerCLI>>;
 
 }; // namespace nodle::cli

@@ -38,6 +38,10 @@ struct NamedDefinition {
   GlobalKind kind;
   TmP type;
   TmP value;
+  // For `C.mk` and the projections of a class `C`: their values build and
+  // take apart the `Sigma` that `C` stands for, so they are checked with `C`
+  // unfolded. Every other global sees `C` as opaque.
+  bool sees_class_body = false;
 };
 
 /**

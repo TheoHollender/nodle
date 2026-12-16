@@ -5,15 +5,20 @@
 
 #include "nodle/io/file.hpp"
 
+#include "nodle/cli/check.hpp"
 #include "nodle/cli/codegen.hpp"
 #include "nodle/cli/debug_lexer.hpp"
 #include "nodle/cli/debug_parser.hpp"
 #include "nodle/cli/pipeline.hpp"
 #include "nodle/cli/runner.hpp"
 
+// The check runs before codegen, which waits for it under --check.
+auto check = std::make_shared<nodle::cli::CheckCLI>();
+
 nodle::cli::Runners runners = {std::make_shared<nodle::cli::DebugLexerCLI>(),
                                std::make_shared<nodle::cli::DebugParserCLI>(),
-                               std::make_shared<nodle::cli::CodegenCLI>()};
+                               check,
+                               std::make_shared<nodle::cli::CodegenCLI>(check)};
 
 int main(int argc, char *argv[]) {
   argparse::ArgumentParser program("Nodle", "1.0.0");

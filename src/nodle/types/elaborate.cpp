@@ -748,30 +748,33 @@ Elaborator::class_declaration(const ast::ClassDecl &decl) {
       {name + ".mk", GlobalKind::Definition,
        wrap<core::Pi>(fields.begin(), fields.end(), class_type, loc),
        wrap<core::Lam>(fields.begin(), fields.end(),
-                       record_of_variables(count, loc), loc)});
+                       record_of_variables(count, loc), loc),
+       true});
 
   // Every other member takes `self: C` first and sees the members by name.
   ElabVisitor visitor(globals_, scope_);
   visitor.enter_class(name, members.names());
   Binders self(visitor);
   self.add("self", class_type);
-  auto add_member = [&](const std::string &member, TmP type, TmP value) {
+  auto add_member = [&](const std::string &member, TmP type, TmP value,
+                        bool sees_class_body) {
     result.push_back({name + "." + member, GlobalKind::Definition,
                       self.wrap<core::Pi>(type, loc),
-                      self.wrap<core::Lam>(value, loc)});
+                      self.wrap<core::Lam>(value, loc), sees_class_body});
   };
 
   for (std::size_t i = 0; i < members.values.size(); i++) {
     const auto &[field, type] = members.values[i];
     add_member(field, visitor.type(*type),
-               projection(make(core::Var{0}, loc), i, count, loc));
+               projection(make(core::Var{0}, loc), i, count, loc), true);
   }
   for (const auto *val : members.derived) {
-    add_member(val->name, visitor.type(*val->type), visitor.term(*val->value));
+    add_member(val->name, visitor.type(*val->type), visitor.term(*val->value),
+               false);
   }
   for (const auto *method : members.methods) {
     Definition fn = function_definition(visitor, *method);
-    add_member(method->name, fn.type, fn.value);
+    add_member(method->name, fn.type, fn.value, false);
   }
   return result;
 }

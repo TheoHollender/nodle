@@ -15,13 +15,6 @@ struct DefaultVisitor : public Visitor {
    */
   virtual void visit_other(const Node &node) = 0;
 
-  // Types
-  void visit(const TInteger &node) override { visit_other(node); }
-  void visit(const TFloat &node) override { visit_other(node); }
-  void visit(const TBoolean &node) override { visit_other(node); }
-  void visit(const TTuple &node) override { visit_other(node); }
-  void visit(const TNamed &node) override { visit_other(node); }
-
   // Expressions
   void visit(const EInteger &node) override { visit_other(node); }
   void visit(const EFloat &node) override { visit_other(node); }
@@ -34,10 +27,13 @@ struct DefaultVisitor : public Visitor {
   void visit(const If &node) override { visit_other(node); }
   void visit(const FieldAccess &node) override { visit_other(node); }
   void visit(const Call &node) override { visit_other(node); }
+  void visit(const Follows &node) override { visit_other(node); }
+  void visit(const Forall &node) override { visit_other(node); }
+  void visit(const Exists &node) override { visit_other(node); }
+  void visit(const Lambda &node) override { visit_other(node); }
+  void visit(const Annotation &node) override { visit_other(node); }
 
-  // Propositions and proofs
-  void visit(const PExp &node) override { visit_other(node); }
-  void visit(const PFollows &node) override { visit_other(node); }
+  // Proofs
   void visit(const Use &node) override { visit_other(node); }
 
   // Functions

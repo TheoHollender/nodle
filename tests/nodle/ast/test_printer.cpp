@@ -33,11 +33,13 @@ protected:
                                     std::unique_ptr<Expression> rhs) const {
     return std::make_unique<EBinOp>(op, std::move(lhs), std::move(rhs));
   }
-  std::unique_ptr<Type> int_type() const {
-    return std::make_unique<TInteger>(loc());
-  }
+  std::unique_ptr<Type> int_type() const { return var("int"); }
   std::unique_ptr<Param> param(std::string name) const {
     return std::make_unique<Param>(loc(), std::move(name), int_type());
+  }
+  std::unique_ptr<Param> param(std::string name,
+                               std::unique_ptr<Type> type) const {
+    return std::make_unique<Param>(loc(), std::move(name), std::move(type));
   }
 
   // def <name>(): int = <body>
@@ -158,36 +160,86 @@ TEST_F(AstPrinter, NegativeNumbersKeepTheirSign) {
   EXPECT_EQ(to_string(*binop(BinOp::Sub, num(-1), num(-2))), "(-1 - -2)");
 }
 
-// ==== Types ====
+// ==== Types and propositions ====
 
-TEST_F(AstPrinter, Types) {
-  EXPECT_EQ(to_string(TInteger(loc())), "int");
-  EXPECT_EQ(to_string(TFloat(loc())), "float");
-  EXPECT_EQ(to_string(TBoolean(loc())), "bool");
-  EXPECT_EQ(to_string(TNamed(loc(), "Graph")), "Graph");
+TEST_F(AstPrinter, TypesAreExpressions) {
+  EXPECT_EQ(to_string(*int_type()), "int");
+  EXPECT_EQ(to_string(Var(loc(), "Type")), "Type");
 
-  auto values = list<Type>(int_type(), std::make_unique<TBoolean>(loc()));
-  EXPECT_EQ(to_string(TTuple(loc(), std::move(values), loc())), "(int, bool)");
-}
-
-TEST_F(AstPrinter, TupleTypesNest) {
-  auto pair = std::make_unique<TTuple>(
-      loc(), list<Type>(int_type(), std::make_unique<TBoolean>(loc())), loc());
-  auto values = list<Type>(std::move(pair), std::make_unique<TFloat>(loc()));
-  EXPECT_EQ(to_string(TTuple(loc(), std::move(values), loc())),
+  auto pair = std::make_unique<ETuple>(
+      loc(), list<Type>(int_type(), var("bool")), loc());
+  auto values = list<Type>(std::move(pair), var("float"));
+  EXPECT_EQ(to_string(ETuple(loc(), std::move(values), loc())),
             "((int, bool), float)");
 
-  EXPECT_EQ(to_string(TTuple(loc(), {}, loc())), "()");
+  EXPECT_EQ(to_string(Call(var("Vec"), list<Expression>(var("n")), loc())),
+            "Vec(n)");
 }
-
-// ==== Propositions and proofs ====
 
 TEST_F(AstPrinter, Propositions) {
-  EXPECT_EQ(to_string(PExp(binop(BinOp::Gt, var("x"), num(0)))), "(x > 0)");
-  EXPECT_EQ(to_string(PFollows(var("g"), "connected", list<Expression>(num(1)),
-                               loc())),
+  EXPECT_EQ(to_string(*binop(BinOp::Gt, var("x"), num(0))), "(x > 0)");
+  EXPECT_EQ(to_string(Follows(var("g"), "connected", list<Expression>(num(1)),
+                              loc())),
             "g follows connected(1)");
 }
+
+TEST_F(AstPrinter, Forall) {
+  auto binders =
+      list<Param>(param("x"), param("h", binop(BinOp::Gt, var("x"), num(0))));
+  EXPECT_EQ(to_string(Forall(loc(), std::move(binders),
+                             binop(BinOp::Ge, var("x"), num(1)))),
+            "(forall (x: int, h: (x > 0)). (x >= 1))");
+}
+
+TEST_F(AstPrinter, ArrowPrintsAsAnArrow) {
+  EXPECT_EQ(to_string(*Forall::arrow(int_type(), var("bool"))),
+            "(int -> bool)");
+
+  EXPECT_EQ(
+      to_string(*Forall::arrow(var("A"), Forall::arrow(var("B"), var("C")))),
+      "(A -> (B -> C))");
+  EXPECT_EQ(
+      to_string(*Forall::arrow(Forall::arrow(var("A"), var("B")), var("C"))),
+      "((A -> B) -> C)");
+}
+
+TEST_F(AstPrinter, ArrowStaysInsideTheBodyOfAForall) {
+  auto body = Forall::arrow(binop(BinOp::Gt, var("x"), num(0)),
+                            binop(BinOp::Ge, var("x"), num(1)));
+  EXPECT_EQ(to_string(Forall(loc(), list<Param>(param("x")), std::move(body))),
+            "(forall (x: int). ((x > 0) -> (x >= 1)))");
+}
+
+TEST_F(AstPrinter, AnonymousBindersOutsideAnArrowPrintAsUnderscore) {
+  auto binders = list<Param>(std::make_unique<Param>(int_type()), param("y"));
+  EXPECT_EQ(to_string(Forall(loc(), std::move(binders), var("bool"))),
+            "(forall (_: int, y: int). bool)");
+}
+
+TEST_F(AstPrinter, Exists) {
+  auto body = binop(BinOp::Eq, binop(BinOp::Mul, var("x"), var("z")), num(4));
+  EXPECT_EQ(to_string(Exists(loc(), list<Param>(param("z")), std::move(body))),
+            "(exists (z: int). ((x * z) == 4))");
+}
+
+TEST_F(AstPrinter, Lambda) {
+  EXPECT_EQ(to_string(Lambda(loc(), list<Param>(param("n", var("Nat"))),
+                             var("Type"))),
+            "(fun (n: Nat) => Type)");
+  EXPECT_EQ(to_string(Lambda(loc(), list<Param>(param("x"), param("y")),
+                             binop(BinOp::Add, var("x"), var("y")))),
+            "(fun (x: int, y: int) => (x + y))");
+}
+
+TEST_F(AstPrinter, Annotation) {
+  EXPECT_EQ(to_string(Annotation(loc(), var("x"), int_type(), loc())),
+            "(x : int)");
+  EXPECT_EQ(to_string(Annotation(loc(), num(0),
+                                 binop(BinOp::Le, var("a"), var("b")), loc())),
+            "(0 : (a <= b))");
+}
+
+// ==== Proofs ====
 
 TEST_F(AstPrinter, Proofs) {
   EXPECT_EQ(to_string(Use(loc(), "l", list<Expression>(var("x")), loc())),
@@ -212,6 +264,17 @@ TEST_F(AstPrinter, Proofs) {
 
 TEST_F(AstPrinter, ParameterShowsItsType) {
   EXPECT_EQ(to_string(*param("x")), "x: int");
+  EXPECT_EQ(to_string(*param("h", binop(BinOp::Le, var("x"), var("y")))),
+            "h: (x <= y)");
+}
+
+TEST_F(AstPrinter, DependentReturnType) {
+  Function fn = function("f", var("v"));
+  fn.params.push_back(param("n"));
+  fn.return_type =
+      std::make_unique<Call>(var("Vec"), list<Expression>(var("n")), loc());
+
+  EXPECT_EQ(to_string(fn), "def f(n: int): Vec(n) = v");
 }
 
 TEST_F(AstPrinter, PlainFunctionFitsOnOneLine) {
@@ -227,9 +290,8 @@ TEST_F(AstPrinter, OverrideFunctionPutsEachPartOnItsOwnLine) {
   fn.is_override = true;
   fn.equivalence.emplace();
   fn.params.push_back(param("x"));
-  fn.conditions.push_back(
-      std::make_unique<PExp>(binop(BinOp::Gt, var("x"), num(0))));
-  fn.conditions.push_back(std::make_unique<PExp>(var("ok")));
+  fn.conditions.push_back(binop(BinOp::Gt, var("x"), num(0)));
+  fn.conditions.push_back(var("ok"));
   fn.equivalence->emplace_back(
       std::make_unique<Use>(loc(), "l", list<Expression>(var("x")), loc()));
 
@@ -242,7 +304,7 @@ TEST_F(AstPrinter, OverrideFunctionPutsEachPartOnItsOwnLine) {
 
 TEST_F(AstPrinter, ConditionsWithoutOverrideHaveNoEquivalenceProof) {
   Function fn = function("f", var("x"));
-  fn.conditions.push_back(std::make_unique<PExp>(var("ok")));
+  fn.conditions.push_back(var("ok"));
 
   EXPECT_EQ(to_string(fn), "def f(): int =\n"
                            "  such that ok;\n"
@@ -262,9 +324,7 @@ TEST_F(AstPrinter, OverrideWithoutConditionsStillShowsItsProof) {
 // ==== Members and graph components ====
 
 TEST_F(AstPrinter, Members) {
-  auto positive = [&] {
-    return std::make_unique<PExp>(binop(BinOp::Gt, var("x"), num(0)));
-  };
+  auto positive = [&] { return binop(BinOp::Gt, var("x"), num(0)); };
   Proof proof;
   proof.emplace_back(
       std::make_unique<Use>(loc(), "l", list<Expression>(var("x")), loc()));
@@ -304,8 +364,7 @@ TEST_F(AstPrinter, NestedBlocksIndentFurther) {
   Function fn = function("f", num(1));
   fn.is_override = true;
   fn.equivalence.emplace();
-  fn.conditions.push_back(
-      std::make_unique<PExp>(std::make_unique<EBool>(loc(), true)));
+  fn.conditions.push_back(std::make_unique<EBool>(loc(), true));
 
   ClassDecl decl(loc());
   decl.name = "C";
@@ -324,8 +383,8 @@ TEST_F(AstPrinter, PropertyAndLemma) {
   property.params.push_back(param("x"));
   property.requirements.push_back(
       std::make_unique<ValDecl>(loc(), "y", int_type()));
-  property.requirements.push_back(std::make_unique<SuchThat>(
-      loc(), std::make_unique<PExp>(binop(BinOp::Gt, var("y"), var("x")))));
+  property.requirements.push_back(
+      std::make_unique<SuchThat>(loc(), binop(BinOp::Gt, var("y"), var("x"))));
 
   EXPECT_EQ(to_string(property), "property p(x: int):\n"
                                  "  val y: int;\n"
@@ -335,8 +394,7 @@ TEST_F(AstPrinter, PropertyAndLemma) {
   lemma.name = "l";
   lemma.params.push_back(param("x"));
   lemma.statements.push_back(std::make_unique<Prove>(
-      loc(), std::make_unique<PExp>(binop(BinOp::Eq, var("x"), var("x"))),
-      Proof{}));
+      loc(), binop(BinOp::Eq, var("x"), var("x")), Proof{}));
 
   EXPECT_EQ(to_string(lemma), "lemma l(x: int):\n"
                               "  prove (x == x) with proof ()");
@@ -351,8 +409,8 @@ TEST_F(AstPrinter, GraphListsStateWeightEdgesThenMembers) {
   graph.weight.push_back(int_type());
   graph.edges.push_back(std::make_unique<Edge>(
       var("x"), binop(BinOp::Add, var("x"), num(1)), num(1)));
-  graph.members.push_back(std::make_unique<SuchThat>(
-      loc(), std::make_unique<PExp>(binop(BinOp::Ge, var("x"), num(0)))));
+  graph.members.push_back(
+      std::make_unique<SuchThat>(loc(), binop(BinOp::Ge, var("x"), num(0))));
 
   EXPECT_EQ(to_string(graph), "graph G(n: int):\n"
                               "  state (0 <= x < n);\n"
@@ -453,7 +511,7 @@ TEST_F(AstPrinter, MissingChildrenPrintAsNull) {
 TEST_F(AstPrinter, MissingChildrenInListsAndBlocksPrintAsNull) {
   vec_ptr<Type> values;
   values.push_back(nullptr);
-  EXPECT_EQ(to_string(TTuple(loc(), std::move(values), loc())), "(<null>)");
+  EXPECT_EQ(to_string(ETuple(loc(), std::move(values), loc())), "(<null>)");
 
   ClassDecl decl(loc());
   decl.name = "C";

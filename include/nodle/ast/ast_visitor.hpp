@@ -2,13 +2,6 @@
 
 namespace nodle::ast {
 
-// Types
-struct TInteger;
-struct TFloat;
-struct TBoolean;
-struct TTuple;
-struct TNamed;
-
 // Expressions
 struct EInteger;
 struct EFloat;
@@ -21,10 +14,13 @@ struct Not;
 struct If;
 struct FieldAccess;
 struct Call;
+struct Follows;
+struct Forall;
+struct Exists;
+struct Lambda;
+struct Annotation;
 
-// Propositions and proofs
-struct PExp;
-struct PFollows;
+// Proofs
 struct Use;
 
 // Functions
@@ -55,13 +51,6 @@ struct Program;
 struct Visitor {
   virtual ~Visitor() = default;
 
-  // Types
-  virtual void visit(const TInteger &node) = 0;
-  virtual void visit(const TFloat &node) = 0;
-  virtual void visit(const TBoolean &node) = 0;
-  virtual void visit(const TTuple &node) = 0;
-  virtual void visit(const TNamed &node) = 0;
-
   // Expressions
   virtual void visit(const EInteger &node) = 0;
   virtual void visit(const EFloat &node) = 0;
@@ -74,10 +63,13 @@ struct Visitor {
   virtual void visit(const If &node) = 0;
   virtual void visit(const FieldAccess &node) = 0;
   virtual void visit(const Call &node) = 0;
+  virtual void visit(const Follows &node) = 0;
+  virtual void visit(const Forall &node) = 0;
+  virtual void visit(const Exists &node) = 0;
+  virtual void visit(const Lambda &node) = 0;
+  virtual void visit(const Annotation &node) = 0;
 
-  // Propositions and proofs
-  virtual void visit(const PExp &node) = 0;
-  virtual void visit(const PFollows &node) = 0;
+  // Proofs
   virtual void visit(const Use &node) = 0;
 
   // Functions

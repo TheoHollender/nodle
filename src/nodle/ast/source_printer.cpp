@@ -33,14 +33,6 @@ void SourceAstPrinter::print_vecptr(const vec_ptr<T> &values) {
   }
 }
 
-// ==== Types ====
-
-void SourceAstPrinter::visit(const TInteger &) {}
-void SourceAstPrinter::visit(const TFloat &) {}
-void SourceAstPrinter::visit(const TBoolean &) {}
-void SourceAstPrinter::visit(const TTuple &node) { print_vecptr(node.values); }
-void SourceAstPrinter::visit(const TNamed &) {}
-
 // ==== Expressions ====
 
 void SourceAstPrinter::visit(const EInteger &) {}
@@ -72,14 +64,32 @@ void SourceAstPrinter::visit(const Call &node) {
   print_vecptr(node.args);
 }
 
-// ==== Propositions and proofs ====
-
-void SourceAstPrinter::visit(const PExp &node) { node.exp->accept(*this); }
-
-void SourceAstPrinter::visit(const PFollows &node) {
+void SourceAstPrinter::visit(const Follows &node) {
   print(node.e0.get());
   print_vecptr(node.args);
 }
+
+void SourceAstPrinter::visit(const Forall &node) {
+  print_vecptr(node.binders);
+  print(node.body.get());
+}
+
+void SourceAstPrinter::visit(const Exists &node) {
+  print_vecptr(node.binders);
+  print(node.body.get());
+}
+
+void SourceAstPrinter::visit(const Lambda &node) {
+  print_vecptr(node.params);
+  print(node.body.get());
+}
+
+void SourceAstPrinter::visit(const Annotation &node) {
+  print(node.exp.get());
+  print(node.type.get());
+}
+
+// ==== Proofs ====
 
 void SourceAstPrinter::visit(const Use &node) { print_vecptr(node.args); }
 

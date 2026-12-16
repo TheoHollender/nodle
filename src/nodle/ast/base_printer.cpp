@@ -113,21 +113,6 @@ void BaseAstPrinter::print_field(std::string field, const Node *value) {
   print_child(value);
 }
 
-// ==== Types ====
-
-void BaseAstPrinter::visit(const TInteger &) { out_ << "int"; }
-void BaseAstPrinter::visit(const TFloat &) { out_ << "float"; }
-void BaseAstPrinter::visit(const TBoolean &) { out_ << "bool"; }
-void BaseAstPrinter::visit(const TTuple &node) {
-  print_block("Tuple", [&node, this]() {
-    print_list("subtype", node.values,
-               [this](auto &x) { print_child(x.get()); });
-  });
-}
-void BaseAstPrinter::visit(const TNamed &node) {
-  out_ << "Class{name = " << node.name << "}";
-}
-
 // ==== Expressions ====
 
 void BaseAstPrinter::visit(const EInteger &node) {
@@ -183,17 +168,45 @@ void BaseAstPrinter::visit(const Call &node) {
   });
 }
 
-// ==== Propositions and proofs ====
-
-void BaseAstPrinter::visit(const PExp &node) { node.exp->accept(*this); }
-
-void BaseAstPrinter::visit(const PFollows &node) {
+void BaseAstPrinter::visit(const Follows &node) {
   print_block("Follows", [&node, this]() {
     print_field("lhs", node.e0.get());
     print_field("property", node.property);
     print_list("arg", node.args, [this](auto &x) { print_child(x.get()); });
   });
 }
+
+void BaseAstPrinter::visit(const Forall &node) {
+  print_block(node.is_arrow() ? "Forall[arrow]" : "Forall", [&node, this]() {
+    print_list("binder", node.binders,
+               [this](auto &x) { print_child(x.get()); });
+    print_field("body", node.body.get());
+  });
+}
+
+void BaseAstPrinter::visit(const Exists &node) {
+  print_block("Exists", [&node, this]() {
+    print_list("binder", node.binders,
+               [this](auto &x) { print_child(x.get()); });
+    print_field("body", node.body.get());
+  });
+}
+
+void BaseAstPrinter::visit(const Lambda &node) {
+  print_block("Lambda", [&node, this]() {
+    print_list("param", node.params, [this](auto &x) { print_child(x.get()); });
+    print_field("body", node.body.get());
+  });
+}
+
+void BaseAstPrinter::visit(const Annotation &node) {
+  print_block("Annotation", [&node, this]() {
+    print_field("expr", node.exp.get());
+    print_field("type", node.type.get());
+  });
+}
+
+// ==== Proofs ====
 
 void BaseAstPrinter::visit(const Use &node) {
   print_block("Use", [&node, this]() {

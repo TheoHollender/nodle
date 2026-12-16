@@ -97,14 +97,6 @@ void PrettyPrinter::print(const Proof &proof) {
   }
 }
 
-// ==== Types ====
-
-void PrettyPrinter::visit(const TInteger &) { out_ << "int"; }
-void PrettyPrinter::visit(const TFloat &) { out_ << "float"; }
-void PrettyPrinter::visit(const TBoolean &) { out_ << "bool"; }
-void PrettyPrinter::visit(const TTuple &node) { print_list(node.values); }
-void PrettyPrinter::visit(const TNamed &node) { out_ << node.name; }
-
 // ==== Expressions ====
 
 void PrettyPrinter::visit(const EInteger &node) { out_ << node.value; }
@@ -150,15 +142,51 @@ void PrettyPrinter::visit(const Call &node) {
   print_list(node.args);
 }
 
-// ==== Propositions and proofs ====
-
-void PrettyPrinter::visit(const PExp &node) { print_child(node.exp.get()); }
-
-void PrettyPrinter::visit(const PFollows &node) {
+void PrettyPrinter::visit(const Follows &node) {
   print_child(node.e0.get());
   out_ << " follows " << node.property;
   print_list(node.args);
 }
+
+void PrettyPrinter::visit(const Forall &node) {
+  out_ << '(';
+  if (node.is_arrow()) {
+    print_child(node.binders.front()->type.get());
+    out_ << " -> ";
+  } else {
+    out_ << "forall ";
+    print_list(node.binders);
+    out_ << ". ";
+  }
+  print_child(node.body.get());
+  out_ << ')';
+}
+
+void PrettyPrinter::visit(const Exists &node) {
+  out_ << "(exists ";
+  print_list(node.binders);
+  out_ << ". ";
+  print_child(node.body.get());
+  out_ << ')';
+}
+
+void PrettyPrinter::visit(const Lambda &node) {
+  out_ << "(fun ";
+  print_list(node.params);
+  out_ << " => ";
+  print_child(node.body.get());
+  out_ << ')';
+}
+
+void PrettyPrinter::visit(const Annotation &node) {
+  out_ << '(';
+  print_child(node.exp.get());
+  out_ << " : ";
+  print_child(node.type.get());
+  out_ << ')';
+}
+
+// ==== Proofs ====
 
 void PrettyPrinter::visit(const Use &node) {
   out_ << "use " << node.name;
@@ -167,8 +195,9 @@ void PrettyPrinter::visit(const Use &node) {
 
 // ==== Functions ====
 
+// An anonymous binder prints as `_`, which the lexer reads as an identifier.
 void PrettyPrinter::visit(const Param &node) {
-  out_ << node.name << ": ";
+  out_ << (node.is_anonymous() ? "_" : node.name) << ": ";
   print_child(node.type.get());
 }
 

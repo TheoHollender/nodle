@@ -91,14 +91,23 @@ TEST_F(CheckRun, AFailingCheckIsReportedWithItsLocation) {
   EXPECT_TRUE(contains(err_.str(), "prog.nodle:1:1"));
 }
 
-TEST_F(CheckRun, ADefinitionThatTheRecursionCheckCannotReadIsAnError) {
+TEST_F(CheckRun, AFieldAccessIsChecked) {
   auto source =
       SourceFile::from_string("prog.nodle", "class P(x: int):\n"
                                             "  val y: int = x\n"
-                                            "def f(p: P): int = p.x\n");
+                                            "def f(p: P): int = p.x + p.y\n");
+  EXPECT_TRUE(run({"--check"}, {source}));
+  EXPECT_EQ(err_.str(), "prog.nodle: 0 axioms\n");
+}
+
+TEST_F(CheckRun, ProofsAreChecked) {
+  auto source =
+      SourceFile::from_string("prog.nodle", "lemma Bad(a: int, b: int):\n"
+                                            "  such that (a <= b)\n"
+                                            "  prove (b <= a) with proof\n"
+                                            "    use Bad(b, a)\n");
   EXPECT_FALSE(run({"--check"}, {source}));
-  EXPECT_TRUE(contains(err_.str(), "error: `.x` in a definition is not "
-                                   "supported by the recursion check yet"));
+  EXPECT_TRUE(contains(err_.str(), "error: circular proof: Bad -> Bad\n"));
 }
 
 TEST_F(CheckRun, AFailingCheckPrintsNoCpp) {

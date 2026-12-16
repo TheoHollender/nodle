@@ -1,0 +1,205 @@
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "nodle/ast/ast.hpp"
+#include "nodle/io/file.hpp"
+#include "nodle/lexer/lexer.hpp"
+#include "nodle/parser/parser.hpp"
+#include "nodle/types/diagnostic.hpp"
+#include "nodle/types/environment.hpp"
+#include "nodle/types/eval.hpp"
+#include "nodle/types/script.hpp"
+#include "nodle/types/verify.hpp"
+
+using namespace nodle::types;
+using nodle::io::SourceFile;
+
+namespace {
+
+// Transitivity of <=, taken as an axiom so that the proofs below do not
+// depend on z3.
+const std::string le_trans = "lemma LeTrans(a: int, b: int, c: int):\n"
+                             "    such that (a <= b)\n"
+                             "    such that (b <= c)\n"
+                             "    prove (a <= c) with proof\n"
+                             "        use axiom()\n";
+
+class Script : public ::testing::Test {
+protected:
+  Environment env_;
+  Diagnostics diagnostics_;
+  Globals globals_;
+  std::vector<std::unique_ptr<nodle::ast::Program>> programs_;
+
+  // Checks `sources` together, as files on the command line.
+  void check_sources(const std::vector<std::string> &sources) {
+    std::vector<const nodle::ast::Program *> programs;
+    for (std::size_t i = 0; i < sources.size(); i++) {
+      auto file = SourceFile::from_string(
+          "file" + std::to_string(i + 1) + ".nodle", sources[i]);
+      auto tokens = nodle::lexer::Lexer().lex(file);
+      programs_.push_back(nodle::parser::Parser().parse(
+          std::make_shared<nodle::parser::ParserContext>(std::move(tokens))));
+      programs.push_back(programs_.back().get());
+    }
+    env_.add(programs, diagnostics_);
+    globals_ = verify(env_, diagnostics_);
+    check_proofs(env_, globals_, diagnostics_);
+  }
+
+  void check_source(const std::string &source) { check_sources({source}); }
+
+  std::vector<std::string> messages() const {
+    std::vector<std::string> result;
+    for (const Diagnostic &d : diagnostics_.all()) {
+      result.push_back(d.message);
+    }
+    return result;
+  }
+};
+
+using Messages = std::vector<std::string>;
+
+// `a <= d` from three steps, with `use LeTrans` in `proof`.
+std::string le_trans_four(const std::string &proof) {
+  return "lemma LeTransFour(a: int, b: int, c: int, d: int):\n"
+         "    such that (a <= b)\n"
+         "    such that (b <= c)\n"
+         "    such that (c <= d)\n"
+         "    prove (a <= d) with proof\n" +
+         proof;
+}
+
+} // namespace
+
+TEST_F(Script, EachUseAddsAFactThatTheNextOneUses) {
+  check_source(le_trans + le_trans_four("        use LeTrans(a, b, c);\n"
+                                        "        use LeTrans(a, c, d)\n"));
+
+  EXPECT_EQ(messages(), Messages{});
+  ASSERT_NE(globals_["LeTransFour"].value, nullptr);
+  EXPECT_FALSE(globals_["LeTransFour"].transparent);
+  EXPECT_EQ(to_string(globals_["LeTransFour"].value),
+            "(fun (a: int) => (fun (b: int) => (fun (c: int) => (fun (d: int) "
+            "=> (fun (p1: Le(a, b)) => (fun (p2: Le(b, c)) => (fun (p3: Le(c, "
+            "d)) => (let h1: Le(a, c) = LeTrans(a, b, c, p1, p2) in (let h2: "
+            "Le(a, d) = LeTrans(a, c, d, h1, p3) in h2)))))))))");
+}
+
+TEST_F(Script, AnArgumentIsAnExpressionOverTheParameters) {
+  check_source(le_trans + "lemma Shift(a: int, b: int):\n"
+                          "    such that (a <= b)\n"
+                          "    such that (b <= a + 1)\n"
+                          "    prove (a <= a + 1) with proof\n"
+                          "        use LeTrans(a, b, a + 1)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["Shift"].value, nullptr);
+}
+
+TEST_F(Script, AnUnknownLemmaIsAnError) {
+  check_source(le_trans_four("        use Nope(a, d)\n"));
+
+  EXPECT_EQ(messages(), Messages{"unknown lemma `Nope`"});
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "use Nope(a, d)");
+  // The statement is still usable.
+  EXPECT_EQ(globals_.count("LeTransFour"), 1u);
+  EXPECT_EQ(globals_["LeTransFour"].value, nullptr);
+}
+
+TEST_F(Script, OnlyALemmaCanBeUsed) {
+  check_source("def f(x: int): int = x\n" +
+               le_trans_four("        use f(a)\n"));
+
+  EXPECT_EQ(messages(), Messages{"`f` is not a lemma"});
+}
+
+TEST_F(Script, AUseNeedsOneArgumentPerParameter) {
+  check_source(le_trans + le_trans_four("        use LeTrans(a, c)\n"));
+
+  EXPECT_EQ(messages(), Messages{"`LeTrans` takes 3 arguments, got 2"});
+}
+
+TEST_F(Script, AnArgumentIsCheckedAgainstItsParameter) {
+  check_source(le_trans + le_trans_four("        use LeTrans(a, true, d)\n"));
+
+  EXPECT_EQ(messages(), Messages{"expected int, got bool"});
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "true");
+}
+
+TEST_F(Script, APreconditionMustBeInTheContext) {
+  // b <= d is not a hypothesis: it only follows from two of them.
+  check_source(le_trans + le_trans_four("        use LeTrans(a, b, d)\n"));
+
+  EXPECT_EQ(messages(),
+            Messages{"missing precondition Le(b, d) for LeTrans(a, b, d)"});
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "use LeTrans(a, b, d)");
+}
+
+TEST_F(Script, TheUsesMustEstablishTheGoal) {
+  check_source(le_trans + le_trans_four("        use LeTrans(a, b, c)\n"));
+
+  EXPECT_EQ(messages(), Messages{"goal not established: Le(a, d)"});
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "(a <= d)");
+}
+
+TEST_F(Script, ALemmaOfAnotherFileCanBeUsed) {
+  // In either order on the command line.
+  check_sources({le_trans_four("        use LeTrans(a, b, c);\n"
+                               "        use LeTrans(a, c, d)\n"),
+                 le_trans});
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["LeTransFour"].value, nullptr);
+}
+
+TEST_F(Script, ACycleOfUsesIsAnError) {
+  check_source("lemma A(x: int):\n"
+               "    prove (x <= x) with proof\n"
+               "        use B(x)\n"
+               "lemma B(x: int):\n"
+               "    prove (x <= x) with proof\n"
+               "        use A(x)\n");
+
+  EXPECT_EQ(messages(), Messages{"circular proof: A -> B -> A"});
+  EXPECT_EQ(globals_["A"].value, nullptr);
+  EXPECT_EQ(globals_["B"].value, nullptr);
+}
+
+TEST_F(Script, ALemmaCannotUseItself) {
+  check_source("lemma Bad(x: int):\n"
+               "    prove (0 == 1) with proof\n"
+               "        use Bad(x)\n");
+
+  EXPECT_EQ(messages(), Messages{"circular proof: Bad -> Bad"});
+}
+
+TEST_F(Script, AProofWithZ3IsNotCheckedYet) {
+  check_source("lemma LeRefl(a: int):\n"
+               "    prove (a <= a) with proof\n"
+               "        use z3()\n"
+               "lemma Uses(a: int):\n"
+               "    prove (a <= a) with proof\n"
+               "        use LeRefl(a)\n");
+
+  ASSERT_EQ(diagnostics_.all().size(), 1u);
+  EXPECT_EQ(diagnostics_.all()[0].severity, Severity::Warning);
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "use z3()");
+  EXPECT_EQ(messages(),
+            Messages{"z3 is not available yet: lemma `LeRefl` is not checked"});
+  // Its statement is still usable.
+  EXPECT_NE(globals_["Uses"].value, nullptr);
+}
+
+TEST_F(Script, AnEqualityGoalIsProvedByComputation) {
+  check_source(le_trans + "lemma Two(a: int):\n"
+                          "    such that (a <= 1)\n"
+                          "    such that (1 <= 2)\n"
+                          "    prove (1 + 1 == 2) with proof\n"
+                          "        use LeTrans(a, 1, 2)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+}

@@ -12,6 +12,8 @@
 #include "nodle/types/diagnostic.hpp"
 #include "nodle/types/elaborate.hpp"
 #include "nodle/types/environment.hpp"
+#include "nodle/types/eval.hpp"
+#include "nodle/types/verify.hpp"
 
 using namespace nodle::types;
 using nodle::io::SourceFile;
@@ -22,6 +24,7 @@ class CycleCheck : public ::testing::Test {
 protected:
   Environment env_;
   Diagnostics diagnostics_;
+  Globals globals_;
   std::unique_ptr<nodle::ast::Program> program_;
 
   // Adds `source` to the environment, then runs the cycle check. The
@@ -33,7 +36,9 @@ protected:
         std::make_shared<nodle::parser::ParserContext>(std::move(tokens)));
     env_.add({program_.get()}, diagnostics_);
     ASSERT_TRUE(diagnostics_.all().empty());
-    check_cycles(env_, diagnostics_);
+    globals_ = verify(env_, diagnostics_);
+    ASSERT_TRUE(diagnostics_.all().empty());
+    check_cycles(env_, globals_, diagnostics_);
   }
 
   std::vector<std::string> messages() const {
@@ -101,22 +106,28 @@ TEST_F(CycleCheck, LemmasAreNotDefinitions) {
   EXPECT_EQ(messages(), Messages{});
 }
 
-TEST_F(CycleCheck, AFieldAccessIsNotSupportedYet) {
-  auto file = SourceFile::from_string("prog.nodle", "class P(x: int):\n"
-                                                    "  val y: int = x\n"
-                                                    "def f(p: P): int = p.x");
-  auto tokens = nodle::lexer::Lexer().lex(file);
-  program_ = nodle::parser::Parser().parse(
-      std::make_shared<nodle::parser::ParserContext>(std::move(tokens)));
-  env_.add({program_.get()}, diagnostics_);
+TEST_F(CycleCheck, AMethodCallThroughAFieldAccessIsAnEdge) {
+  // The plan's example: f calls G.i on its argument, and G.i calls f back.
+  check("def f(p: G): int = p.i()\n"
+        "class G(x: int):\n"
+        "  method def i(): int = f(self)");
+  EXPECT_EQ(messages(),
+            Messages{"recursive definitions are not supported: G.i -> f -> "
+                     "G.i"});
+}
 
-  try {
-    check_cycles(env_, diagnostics_);
-    FAIL() << "expected an ElabError";
-  } catch (const ElabError &err) {
-    EXPECT_EQ(std::string(err.what()),
-              "`.x` in a definition is not supported by the recursion check "
-              "yet");
-    EXPECT_EQ(err.location.text(), "p.x");
-  }
+TEST_F(CycleCheck, AFieldAccessWithoutACallBackIsAccepted) {
+  check("def f(p: G): int = p.i() + p.x\n"
+        "class G(x: int):\n"
+        "  method def i(): int = x + 1");
+  EXPECT_EQ(messages(), Messages{});
+}
+
+TEST_F(CycleCheck, TheGlobalsOfACycleBecomeOpaque) {
+  check("def f(x: int): int = g(x)\n"
+        "def g(x: int): int = f(x)\n"
+        "def h(x: int): int = x");
+  EXPECT_FALSE(globals_["f"].transparent);
+  EXPECT_FALSE(globals_["g"].transparent);
+  EXPECT_TRUE(globals_["h"].transparent);
 }

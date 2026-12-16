@@ -155,7 +155,8 @@ void Environment::define_class(const ast::ClassDecl &decl,
   try {
     for (NamedDefinition &global : Elaborator(names_).class_declaration(decl)) {
       push({std::move(global.name), global.kind, std::move(global.type),
-            std::move(global.value), decl.source_location});
+            std::move(global.value), decl.source_location,
+            global.sees_class_body});
     }
   } catch (const Unchecked &err) {
     diagnostics.warning(err.location,
@@ -180,7 +181,7 @@ void Environment::define(const ast::Declaration &decl,
     } else if (const auto *lemma =
                    dynamic_cast<const ast::LemmaDecl *>(&decl)) {
       push({lemma->name, names_.at(lemma->name), elaborator.lemma(*lemma),
-            nullptr, loc});
+            nullptr, loc, false, lemma});
     } else {
       throw std::logic_error("unknown declaration kind");
     }

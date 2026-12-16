@@ -25,6 +25,10 @@ struct GlobalEntry {
   // The definition; null for a lemma or an axiom.
   TmP value;
   io::SourceLocation location;
+  // See `NamedDefinition::sees_class_body`.
+  bool sees_class_body = false;
+  // For a lemma or an axiom: its declaration, whose proof gives its value.
+  const ast::LemmaDecl *lemma = nullptr;
 };
 
 /**

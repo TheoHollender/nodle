@@ -2,36 +2,30 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-#include "nodle/types/elaborate.hpp"
 #include "nodle/types/term.hpp"
 
 namespace nodle::types {
 
 namespace {
 
-// A global that unfolds: it has a value, and it is not an opaque class type.
-bool unfolds(const GlobalEntry &entry) {
-  return entry.value != nullptr && entry.kind != GlobalKind::Class;
-}
-
 class CycleFinder {
 public:
-  CycleFinder(const Environment &env, Diagnostics &diagnostics)
-      : env_(env), diagnostics_(diagnostics) {
-    const auto &globals = env.globals();
-    for (std::size_t i = 0; i < globals.size(); i++) {
-      if (unfolds(globals[i])) {
-        node_[globals[i].name] = i;
+  CycleFinder(const Environment &env, Globals &globals,
+              Diagnostics &diagnostics)
+      : env_(env), globals_(globals), diagnostics_(diagnostics) {
+    const auto &entries = env.globals();
+    for (std::size_t i = 0; i < entries.size(); i++) {
+      if (value(i) != nullptr) {
+        node_[entries[i].name] = i;
       }
     }
-    for (std::size_t i = 0; i < globals.size(); i++) {
-      if (unfolds(globals[i])) {
-        edges_[i] = callees(globals[i]);
-      }
+    for (const auto &[name, node] : node_) {
+      edges_[node] = callees(node);
     }
   }
 
@@ -41,12 +35,19 @@ public:
         visit(node);
       }
     }
+    // A global on a cycle no longer unfolds.
+    for (std::size_t n = 0; n < reported_.size(); n++) {
+      if (reported_[n]) {
+        globals_[env_.globals()[n].name].transparent = false;
+      }
+    }
   }
 
 private:
   enum class State { New, OnStack, Done };
 
   const Environment &env_;
+  Globals &globals_;
   Diagnostics &diagnostics_;
   std::unordered_map<std::string, std::size_t> node_;
   std::unordered_map<std::size_t, std::vector<std::size_t>> edges_;
@@ -54,18 +55,22 @@ private:
   std::vector<std::size_t> stack_;
   std::vector<bool> reported_ = std::vector<bool>(env_.globals().size());
 
-  // The globals that unfold and that `entry` mentions in its value, in the
-  // order they first appear.
-  std::vector<std::size_t> callees(const GlobalEntry &entry) const {
+  // The checked value of entry `i` if it unfolds, else null.
+  TmP value(std::size_t i) const {
+    auto it = globals_.find(env_.globals()[i].name);
+    if (it == globals_.end() || !it->second.transparent) {
+      return nullptr;
+    }
+    return it->second.value;
+  }
+
+  // The globals that unfold and that entry `node` mentions in its value, in
+  // the order they first appear.
+  std::vector<std::size_t> callees(std::size_t node) const {
     std::vector<std::size_t> result;
-    for (const TmP &sub : subterms(entry.value)) {
-      if (const auto *field = sub->as<core::FieldS>()) {
-        // TODO: once the checker resolves `object.name` to `C.name object`
-        // (step 4, second pass), add the edge to `C.name` instead.
-        throw ElabError(sub->location.value_or(entry.location),
-                        "`." + field->field +
-                            "` in a definition is not supported by the "
-                            "recursion check yet");
+    for (const TmP &sub : subterms(value(node))) {
+      if (sub->as<core::FieldS>() != nullptr) {
+        throw std::logic_error("a checked value has an unresolved field");
       }
       const auto *global = sub->as<core::Global>();
       if (global == nullptr) {
@@ -126,8 +131,9 @@ private:
 
 } // namespace
 
-void check_cycles(const Environment &env, Diagnostics &diagnostics) {
-  CycleFinder(env, diagnostics).run();
+void check_cycles(const Environment &env, Globals &globals,
+                  Diagnostics &diagnostics) {
+  CycleFinder(env, globals, diagnostics).run();
 }
 
 } // namespace nodle::types

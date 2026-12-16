@@ -7,6 +7,8 @@
 #include "nodle/types/diagnostic.hpp"
 #include "nodle/types/elaborate.hpp"
 #include "nodle/types/environment.hpp"
+#include "nodle/types/script.hpp"
+#include "nodle/types/verify.hpp"
 
 namespace nodle::cli {
 
@@ -49,11 +51,9 @@ bool CheckCLI::on_finish() {
   types::Environment env;
   types::Diagnostics diagnostics;
   env.add(programs, diagnostics);
-  try {
-    types::check_cycles(env, diagnostics);
-  } catch (const types::ElabError &err) {
-    diagnostics.error(err.location, err.what());
-  }
+  types::Globals globals = types::verify(env, diagnostics);
+  types::check_cycles(env, globals, diagnostics);
+  types::check_proofs(env, globals, diagnostics);
 
   for (const types::Diagnostic &diagnostic : diagnostics.all()) {
     err_ << types::to_string(diagnostic);

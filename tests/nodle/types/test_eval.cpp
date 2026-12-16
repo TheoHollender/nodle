@@ -9,38 +9,12 @@
 #include "nodle/types/term.hpp"
 #include "nodle/types/value.hpp"
 
+#include "builders.hpp"
+
 using namespace nodle::types;
+using namespace nodle::types::build;
 
 namespace {
-
-// ==== Term builders ====
-
-TmP var(std::size_t index) { return make(core::Var{index}); }
-TmP global(std::string name) { return make(core::Global{std::move(name)}); }
-TmP lit(long long n) { return make(core::IntLit{n}); }
-TmP boolean(bool b) { return make(core::BoolLit{b}); }
-TmP int_type() { return make(core::Int{}); }
-TmP nat_type() { return make(core::Nat{}); }
-TmP lam(std::string name, TmP domain, TmP body) {
-  return make(core::Lam{std::move(name), std::move(domain), std::move(body)});
-}
-TmP pi(std::string name, TmP domain, TmP codomain) {
-  return make(
-      core::Pi{std::move(name), std::move(domain), std::move(codomain)});
-}
-TmP app(TmP fn, TmP arg) {
-  return make(core::App{std::move(fn), std::move(arg)});
-}
-TmP arith(IntOp op, TmP a, TmP b) {
-  return make(core::IntArith{op, std::move(a), std::move(b)});
-}
-TmP add(TmP a, TmP b) { return arith(IntOp::Add, std::move(a), std::move(b)); }
-TmP zero() { return make(core::Zero{}); }
-TmP succ(TmP n) { return make(core::Succ{std::move(n)}); }
-TmP nat(int n) { return n == 0 ? zero() : succ(nat(n - 1)); }
-TmP eq(TmP a, TmP b) {
-  return make(core::Eq{int_type(), std::move(a), std::move(b)});
-}
 
 class Eval : public ::testing::Test {
 protected:

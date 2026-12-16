@@ -1,0 +1,583 @@
+#include "nodle/types/check.hpp"
+
+using namespace nodle;
+using namespace nodle::types;
+
+using Location = std::optional<io::SourceLocation>;
+
+namespace {
+
+[[noreturn]] void fail(const Location &location, const std::string &message) {
+  throw TypeError(location, message);
+}
+
+ValP con(Ctor ctor, std::vector<ValP> args = {}) {
+  return make_val(val::Con{ctor, std::move(args)});
+}
+
+// The arguments of `v` if it is built by `ctor`, else null.
+const std::vector<ValP> *args_of(const ValP &v, Ctor ctor) {
+  const auto *c = v->as<val::Con>();
+  return c != nullptr && c->ctor == ctor ? &c->args : nullptr;
+}
+
+bool is(const ValP &v, Ctor ctor) { return args_of(v, ctor) != nullptr; }
+
+ValP universe() { return con(Ctor::Universe); }
+ValP integer() { return con(Ctor::Int); }
+ValP boolean() { return con(Ctor::Bool); }
+ValP nat() { return con(Ctor::Nat); }
+
+// ==== The types of the arguments of `NatRec` and `J` ====
+
+TmP var(std::size_t index) { return make(core::Var{index}); }
+
+// `Π(name: domain). codomain`, where `codomain` is a term over `env`.
+ValP pi(std::string name, ValP domain, Env env, TmP codomain) {
+  return make_val(
+      val::Pi{std::move(name), std::move(domain), {std::move(env), codomain}});
+}
+
+// `Nat -> Type`, the type of a `NatRec` motive.
+ValP motive_type() { return pi("n", nat(), {}, make(core::Universe{})); }
+
+// `Π(k: Nat). P k -> P (succ k)`, the type of the successor case of `NatRec`.
+ValP step_type(const ValP &motive) {
+  // Under `k`, the environment is [P, k].
+  TmP pk = make(core::App{var(1), var(0)});
+  TmP p_succ_k = make(core::App{var(2), make(core::Succ{var(1)})});
+  return pi("k", nat(), {motive}, make(core::Pi{"ih", pk, p_succ_k}));
+}
+
+// `Π(b: A). Eq A a b -> Type`, the type of a `J` motive.
+ValP j_motive_type(const ValP &type, const ValP &from) {
+  // Under `b`, the environment is [A, a, b].
+  TmP eq = make(core::Eq{var(2), var(1), var(0)});
+  return pi("b", type, {type, from},
+            make(core::Pi{"p", eq, make(core::Universe{})}));
+}
+
+} // namespace
+
+// ==== Context ====
+
+Ctx Ctx::bind(std::string name, ValP type) const {
+  ValP fresh = variable(level());
+  return define(std::move(name), std::move(type), std::move(fresh));
+}
+
+Ctx Ctx::define(std::string name, ValP type, ValP value) const {
+  Ctx inner = *this;
+  inner.names.push_back(std::move(name));
+  inner.types.push_back(std::move(type));
+  inner.env.push_back(std::move(value));
+  return inner;
+}
+
+Checker::Checker(const Globals &globals, Tactics tactics)
+    : globals_(globals), norm_(globals), tactics_(std::move(tactics)) {}
+
+ValP Checker::eval(const Ctx &ctx, const TmP &term) {
+  return norm_.eval(ctx.env, term);
+}
+
+std::string Checker::show(const Ctx &ctx, const ValP &type) {
+  return to_string(norm_.quote(ctx.level(), type), ctx.names);
+}
+
+bool Checker::conv(const Ctx &ctx, const ValP &a, const ValP &b) {
+  return norm_.conv(ctx.level(), a, b);
+}
+
+ValP Checker::global_type(const std::string &name, const Location &location) {
+  auto it = globals_.find(name);
+  if (it == globals_.end()) {
+    fail(location, "unknown global `" + name + "`");
+  }
+  return norm_.eval({}, it->second.type);
+}
+
+// ==== infer ====
+
+Typed Checker::infer(const Ctx &ctx, const TmP &term) {
+  const Location &loc = term->location;
+  auto at = [&](auto node) { return make(std::move(node), loc); };
+  auto has = [&](const TmP &t, const ValP &type) {
+    return check(ctx, t, type);
+  };
+  auto ints = [&](const TmP &a, const TmP &b) {
+    return std::pair{has(a, integer()), has(b, integer())};
+  };
+
+  return std::visit(
+      overloaded{
+          // ---- Variables and globals ----
+          [&](const core::Var &n) -> Typed {
+            if (n.index >= ctx.level()) {
+              fail(loc, "unbound variable #" + std::to_string(n.index));
+            }
+            return {term, ctx.types[ctx.level() - 1 - n.index]};
+          },
+          [&](const core::Global &n) -> Typed {
+            return {term, global_type(n.name, loc)};
+          },
+          [&](const core::Axiom &n) -> Typed {
+            return {term, global_type(n.name, loc)};
+          },
+
+          // ---- Functions ----
+          [&](const core::Pi &n) -> Typed {
+            auto [domain, codomain] = family(ctx, n.name, n.domain, n.codomain);
+            return {at(core::Pi{n.name, domain, codomain}), universe()};
+          },
+          [&](const core::Lam &n) { return infer_lambda(ctx, n, term); },
+          [&](const core::App &n) { return infer_application(ctx, n, term); },
+          [&](const core::Let &n) -> Typed {
+            LetBinding let = let_binding(ctx, n);
+            Typed body = infer(let.body, n.body);
+            return {at(core::Let{n.name, let.type, let.value, body.term}),
+                    body.type};
+          },
+          [&](const core::Ann &n) -> Typed {
+            TmP type = check_type(ctx, n.type);
+            ValP tv = eval(ctx, type);
+            return {at(core::Ann{has(n.term, tv), type}), tv};
+          },
+
+          // ---- The base types ----
+          [&](const core::Universe &) -> Typed { return {term, universe()}; },
+          [&](const core::Int &) -> Typed { return {term, universe()}; },
+          [&](const core::Bool &) -> Typed { return {term, universe()}; },
+          [&](const core::Nat &) -> Typed { return {term, universe()}; },
+
+          // ---- int ----
+          [&](const core::IntLit &) -> Typed { return {term, integer()}; },
+          [&](const core::IntArith &n) -> Typed {
+            auto [lhs, rhs] = ints(n.lhs, n.rhs);
+            return {at(core::IntArith{n.op, lhs, rhs}), integer()};
+          },
+          [&](const core::IntTest &n) -> Typed {
+            auto [lhs, rhs] = ints(n.lhs, n.rhs);
+            return {at(core::IntTest{n.op, lhs, rhs}), boolean()};
+          },
+          [&](const core::Le &n) -> Typed {
+            auto [lhs, rhs] = ints(n.lhs, n.rhs);
+            return {at(core::Le{lhs, rhs}), universe()};
+          },
+          [&](const core::Lt &n) -> Typed {
+            auto [lhs, rhs] = ints(n.lhs, n.rhs);
+            return {at(core::Lt{lhs, rhs}), universe()};
+          },
+
+          // ---- bool ----
+          [&](const core::BoolLit &) -> Typed { return {term, boolean()}; },
+          [&](const core::If &n) -> Typed {
+            TmP cond = has(n.cond, boolean());
+            Typed then_branch = infer(ctx, n.then_branch);
+            TmP else_branch = has(n.else_branch, then_branch.type);
+            return {at(core::If{cond, then_branch.term, else_branch}),
+                    then_branch.type};
+          },
+
+          // ---- Nat ----
+          [&](const core::Zero &) -> Typed { return {term, nat()}; },
+          [&](const core::Succ &n) -> Typed {
+            return {at(core::Succ{has(n.pred, nat())}), nat()};
+          },
+          [&](const core::ToInt &n) -> Typed {
+            return {at(core::ToInt{has(n.nat, nat())}), integer()};
+          },
+          [&](const core::NatRec &n) { return infer_nat_rec(ctx, n, term); },
+
+          // ---- Equality ----
+          [&](const core::Eq &n) -> Typed {
+            TmP type = check_type(ctx, n.type);
+            ValP tv = eval(ctx, type);
+            return {at(core::Eq{type, has(n.lhs, tv), has(n.rhs, tv)}),
+                    universe()};
+          },
+          [&](const core::Refl &n) -> Typed {
+            Typed a = infer(ctx, n.term);
+            ValP av = eval(ctx, a.term);
+            return {at(core::Refl{a.term}), con(Ctor::Eq, {a.type, av, av})};
+          },
+          [&](const core::J &n) { return infer_j(ctx, n, term); },
+
+          // ---- Pairs ----
+          [&](const core::And &n) -> Typed {
+            return {
+                at(core::And{check_type(ctx, n.lhs), check_type(ctx, n.rhs)}),
+                universe()};
+          },
+          [&](const core::Sigma &n) -> Typed {
+            auto [fst_type, snd_type] =
+                family(ctx, n.name, n.fst_type, n.snd_type);
+            return {at(core::Sigma{n.name, fst_type, snd_type}), universe()};
+          },
+          [&](const core::Pair &n) -> Typed {
+            Typed a = infer(ctx, n.fst);
+            Typed b = infer(ctx, n.snd);
+            return {at(core::Pair{a.term, b.term}),
+                    con(Ctor::And, {a.type, b.type})};
+          },
+          [&](const core::Fst &n) {
+            return infer_component(ctx, n.pair, false, term);
+          },
+          [&](const core::Snd &n) {
+            return infer_component(ctx, n.pair, true, term);
+          },
+
+          // ---- Proofs from a certificate ----
+          [&](const core::Oracle &n) -> Typed {
+            TmP goal = check_type(ctx, n.goal);
+            ValP gv = eval(ctx, goal);
+            if (!tactics_.verify || !tactics_.verify(ctx, gv, n.cert.get())) {
+              fail(loc, "the certificate does not prove " + show(ctx, gv));
+            }
+            return {at(core::Oracle{goal, n.cert}), gv};
+          },
+
+          // ---- Surface forms ----
+          // A comparison or a conjunction with no expected type is a test.
+          [&](const core::CmpS &) -> Typed {
+            return {check(ctx, term, boolean()), boolean()};
+          },
+          [&](const core::AndS &) -> Typed {
+            return {check(ctx, term, boolean()), boolean()};
+          },
+          [&](const core::FieldS &n) { return infer_field(ctx, n, term); },
+          [&](const core::ProjS &n) { return infer_projection(ctx, n, term); },
+      },
+      term->node);
+}
+
+// ==== check ====
+
+TmP Checker::check(const Ctx &ctx, const TmP &term, const ValP &expected) {
+  const Location &loc = term->location;
+  auto at = [&](auto node) { return make(std::move(node), loc); };
+  // Any other form: infer its type and convert it to `expected`.
+  auto by_inference = [&] {
+    Typed actual = infer(ctx, term);
+    return coerce(ctx, actual.term, actual.type, expected, actual.type);
+  };
+
+  return std::visit(
+      overloaded{
+          [&](const core::Lam &n) {
+            return check_lambda(ctx, n, term, expected);
+          },
+          [&](const core::Pair &n) -> TmP {
+            ValP first = first_type(expected);
+            if (first == nullptr) {
+              return by_inference();
+            }
+            TmP fst = check(ctx, n.fst, first);
+            ValP second = second_type(expected, eval(ctx, fst));
+            return at(core::Pair{fst, check(ctx, n.snd, second)});
+          },
+          [&](const core::Refl &n) -> TmP {
+            const auto *eq = args_of(expected, Ctor::Eq);
+            if (eq == nullptr) {
+              return by_inference();
+            }
+            const ValP &type = (*eq)[0], &lhs = (*eq)[1], &rhs = (*eq)[2];
+            TmP a = check(ctx, n.term, type);
+            ValP av = eval(ctx, a);
+            if (!conv(ctx, av, lhs) || !conv(ctx, av, rhs)) {
+              fail(loc, "Refl(" + to_string(a, ctx.names) +
+                            ") does not prove " + show(ctx, lhs) +
+                            " == " + show(ctx, rhs));
+            }
+            return at(core::Refl{a});
+          },
+          [&](const core::If &n) {
+            return at(core::If{check(ctx, n.cond, boolean()),
+                               check(ctx, n.then_branch, expected),
+                               check(ctx, n.else_branch, expected)});
+          },
+          [&](const core::Let &n) {
+            LetBinding let = let_binding(ctx, n);
+            return at(core::Let{n.name, let.type, let.value,
+                                check(let.body, n.body, expected)});
+          },
+          // A comparison is a proposition against `Type` and a test against
+          // `bool`.
+          [&](const core::CmpS &n) -> TmP {
+            if (is(expected, Ctor::Universe) && n.op == Cmp::Eq) {
+              Typed lhs = infer(ctx, n.lhs);
+              TmP rhs = check(ctx, n.rhs, lhs.type);
+              TmP type = norm_.quote(ctx.level(), lhs.type);
+              return at(core::Eq{type, lhs.term, rhs});
+            }
+            if (is(expected, Ctor::Universe)) {
+              TmP lhs = check(ctx, n.lhs, integer());
+              TmP rhs = check(ctx, n.rhs, integer());
+              return n.op == Cmp::Le ? at(core::Le{lhs, rhs})
+                                     : at(core::Lt{lhs, rhs});
+            }
+            if (is(expected, Ctor::Bool)) {
+              return at(core::IntTest{n.op, check(ctx, n.lhs, integer()),
+                                      check(ctx, n.rhs, integer())});
+            }
+            return by_inference();
+          },
+          [&](const core::AndS &n) -> TmP {
+            if (is(expected, Ctor::Universe)) {
+              return at(
+                  core::And{check_type(ctx, n.lhs), check_type(ctx, n.rhs)});
+            }
+            if (is(expected, Ctor::Bool)) {
+              return at(core::If{check(ctx, n.lhs, expected),
+                                 check(ctx, n.rhs, expected),
+                                 at(core::BoolLit{false})});
+            }
+            return by_inference();
+          },
+          [&](const auto &) { return by_inference(); },
+      },
+      term->node);
+}
+
+TmP Checker::check_type(const Ctx &ctx, const TmP &term) {
+  return check(ctx, term, universe());
+}
+
+// ==== Rules too long to stay in `infer` and `check` ====
+
+Checker::LetBinding Checker::let_binding(const Ctx &ctx,
+                                         const core::Let &node) {
+  TmP type = check_type(ctx, node.type);
+  ValP tv = eval(ctx, type);
+  TmP value = check(ctx, node.value, tv);
+  return {type, value, ctx.define(node.name, tv, eval(ctx, value))};
+}
+
+std::pair<TmP, TmP> Checker::family(const Ctx &ctx, const std::string &name,
+                                    const TmP &a, const TmP &b) {
+  TmP domain = check_type(ctx, a);
+  return {domain, check_type(ctx.bind(name, eval(ctx, domain)), b)};
+}
+
+Typed Checker::infer_lambda(const Ctx &ctx, const core::Lam &node,
+                            const TmP &term) {
+  TmP domain = check_type(ctx, node.domain);
+  ValP dv = eval(ctx, domain);
+  Ctx inner = ctx.bind(node.name, dv);
+  Typed body = infer(inner, node.body);
+  TmP codomain = norm_.quote(inner.level(), body.type);
+  return {make(core::Lam{node.name, domain, body.term}, term->location),
+          pi(node.name, dv, ctx.env, codomain)};
+}
+
+Typed Checker::infer_application(const Ctx &ctx, const core::App &node,
+                                 const TmP &term) {
+  Typed fn = infer(ctx, node.fn);
+  const auto *p = fn.type->as<val::Pi>();
+  if (p == nullptr) {
+    fail(term->location, "not a function: " + to_string(fn.term, ctx.names) +
+                             " has type " + show(ctx, fn.type));
+  }
+  TmP arg = check(ctx, node.arg, p->domain);
+  return {make(core::App{fn.term, arg}, term->location),
+          norm_.apply(p->codomain, eval(ctx, arg))};
+}
+
+Typed Checker::infer_nat_rec(const Ctx &ctx, const core::NatRec &node,
+                             const TmP &term) {
+  TmP motive = check(ctx, node.motive, motive_type());
+  ValP p = eval(ctx, motive);
+  TmP zero = check(ctx, node.zero, norm_.app(p, con(Ctor::Zero)));
+  TmP succ = check(ctx, node.succ, step_type(p));
+  TmP target = check(ctx, node.target, nat());
+  return {make(core::NatRec{motive, zero, succ, target}, term->location),
+          norm_.app(p, eval(ctx, target))};
+}
+
+Typed Checker::infer_j(const Ctx &ctx, const core::J &node, const TmP &term) {
+  TmP type = check_type(ctx, node.type);
+  ValP a_type = eval(ctx, type);
+  TmP from = check(ctx, node.from, a_type);
+  ValP a = eval(ctx, from);
+  TmP motive = check(ctx, node.motive, j_motive_type(a_type, a));
+  ValP p = eval(ctx, motive);
+  ValP base_type = norm_.app(norm_.app(p, a), con(Ctor::Refl, {a}));
+  TmP base = check(ctx, node.base, base_type);
+  TmP to = check(ctx, node.to, a_type);
+  ValP b = eval(ctx, to);
+  TmP proof = check(ctx, node.proof, con(Ctor::Eq, {a_type, a, b}));
+  return {make(core::J{type, from, motive, base, to, proof}, term->location),
+          norm_.app(norm_.app(p, b), eval(ctx, proof))};
+}
+
+Typed Checker::infer_component(const Ctx &ctx, const TmP &pair, bool second,
+                               const TmP &term) {
+  const Location &loc = term->location;
+  Typed p = infer(ctx, pair);
+  ValP first = first_type(p.type);
+  if (first == nullptr) {
+    fail(loc, show(ctx, p.type) + " is not a pair");
+  }
+  if (!second) {
+    return {make(core::Fst{p.term}, loc), first};
+  }
+  ValP first_value = norm_.fst(eval(ctx, p.term));
+  return {make(core::Snd{p.term}, loc), second_type(p.type, first_value)};
+}
+
+// `object.name` on a class `C` is `C.name object`.
+Typed Checker::infer_field(const Ctx &ctx, const core::FieldS &node,
+                           const TmP &term) {
+  const Location &loc = term->location;
+  Typed object = infer(ctx, node.object);
+  const auto *n = object.type->as<val::Neutral>();
+  const auto *c = n != nullptr && n->spine.empty()
+                      ? std::get_if<head::Global>(&n->head)
+                      : nullptr;
+  if (c == nullptr || globals_.count(c->name + "." + node.field) == 0) {
+    fail(loc, show(ctx, object.type) + " has no field " + node.field);
+  }
+  TmP member = make(core::Global{c->name + "." + node.field}, loc);
+  return infer(ctx, make(core::App{member, object.term}, loc));
+}
+
+// Component `k` of a tuple with `n` components is `Fst (Snd^k e)`, or
+// `Snd^k e` for the last one.
+Typed Checker::infer_projection(const Ctx &ctx, const core::ProjS &node,
+                                const TmP &term) {
+  const Location &loc = term->location;
+  Typed tuple = infer(ctx, node.tuple);
+
+  std::vector<ValP> components;
+  ValP type = tuple.type;
+  ValP value = eval(ctx, tuple.term);
+  while (ValP first = first_type(type)) {
+    components.push_back(first);
+    type = second_type(type, norm_.fst(value));
+    value = norm_.snd(value);
+  }
+  components.push_back(type);
+
+  if (components.size() == 1) {
+    fail(loc, show(ctx, tuple.type) + " is not a tuple");
+  }
+  if (node.index >= components.size()) {
+    fail(loc, show(ctx, tuple.type) + " has no component " +
+                  std::to_string(node.index));
+  }
+  TmP result = tuple.term;
+  for (std::size_t i = 0; i < node.index; i++) {
+    result = make(core::Snd{result}, loc);
+  }
+  if (node.index + 1 < components.size()) {
+    result = make(core::Fst{result}, loc);
+  }
+  return {result, components[node.index]};
+}
+
+TmP Checker::check_lambda(const Ctx &ctx, const core::Lam &node,
+                          const TmP &term, const ValP &expected) {
+  const Location &loc = term->location;
+  const auto *p = expected->as<val::Pi>();
+  if (p == nullptr) {
+    fail(loc, "expected " + show(ctx, expected) + ", got a function");
+  }
+  TmP domain = check_type(ctx, node.domain);
+  ValP dv = eval(ctx, domain);
+  if (!conv(ctx, dv, p->domain)) {
+    fail(loc, "parameter " + node.name + " has type " + show(ctx, dv) +
+                  ", expected " + show(ctx, p->domain));
+  }
+  ValP codomain = norm_.apply(p->codomain, variable(ctx.level()));
+  TmP body = check(ctx.bind(node.name, dv), node.body, codomain);
+  return make(core::Lam{node.name, domain, body}, loc);
+}
+
+// ==== Pair types ====
+
+ValP Checker::first_type(const ValP &type) {
+  if (const auto *both = args_of(type, Ctor::And)) {
+    return (*both)[0];
+  }
+  if (const auto *s = type->as<val::Sigma>()) {
+    return s->fst_type;
+  }
+  return nullptr;
+}
+
+ValP Checker::second_type(const ValP &type, const ValP &first) {
+  if (const auto *both = args_of(type, Ctor::And)) {
+    return (*both)[1];
+  }
+  return norm_.apply(type->as<val::Sigma>()->snd_type, first);
+}
+
+// ==== Refinements ====
+
+// `{x: T | P}` is `Sigma x: T. P`. Given one where a `T` is expected, use its
+// first component; given a `T` where one is expected, pair it with a proof.
+TmP Checker::coerce(const Ctx &ctx, const TmP &term, const ValP &actual,
+                    const ValP &expected, const ValP &shown) {
+  const Location &loc = term->location;
+  if (conv(ctx, actual, expected)) {
+    return term;
+  }
+  if (const auto *s = expected->as<val::Sigma>();
+      s != nullptr && conv(ctx, actual, s->fst_type)) {
+    ValP goal = norm_.apply(s->snd_type, eval(ctx, term));
+    TmP proof = prove(ctx, goal);
+    if (proof == nullptr) {
+      fail(loc, "expected " + show(ctx, expected) + ", could not prove " +
+                    show(ctx, goal));
+    }
+    return make(core::Pair{term, proof}, loc);
+  }
+  if (const auto *s = actual->as<val::Sigma>()) {
+    return coerce(ctx, make(core::Fst{term}, loc), s->fst_type, expected,
+                  shown);
+  }
+  fail(loc, "expected " + show(ctx, expected) + ", got " + show(ctx, shown));
+}
+
+TmP Checker::prove(const Ctx &ctx, const ValP &goal) {
+  for (std::size_t i = ctx.level(); i-- > 0;) {
+    TmP hypothesis = var(ctx.level() - 1 - i);
+    if (TmP proof = search(ctx, hypothesis, ctx.env[i], ctx.types[i], goal)) {
+      return proof;
+    }
+  }
+  if (const auto *eq = args_of(goal, Ctor::Eq);
+      eq != nullptr && conv(ctx, (*eq)[1], (*eq)[2])) {
+    return make(core::Refl{norm_.quote(ctx.level(), (*eq)[1])});
+  }
+  return tactics_.prove ? tactics_.prove(ctx, goal) : nullptr;
+}
+
+TmP Checker::search(const Ctx &ctx, const TmP &proof, const ValP &value,
+                    const ValP &type, const ValP &goal) {
+  if (conv(ctx, type, goal)) {
+    return proof;
+  }
+  ValP first = first_type(type);
+  if (first == nullptr) {
+    return nullptr;
+  }
+  ValP first_value = norm_.fst(value);
+  if (TmP found =
+          search(ctx, make(core::Fst{proof}), first_value, first, goal)) {
+    return found;
+  }
+  return search(ctx, make(core::Snd{proof}), norm_.snd(value),
+                second_type(type, first_value), goal);
+}
+
+// ==== Globals ====
+
+CheckedGlobal Checker::definition(const TmP &type, const TmP &value) {
+  Ctx empty;
+  TmP checked_type = check_type(empty, type);
+  if (value == nullptr) {
+    return {checked_type, nullptr};
+  }
+  return {checked_type, check(empty, value, eval(empty, checked_type))};
+}

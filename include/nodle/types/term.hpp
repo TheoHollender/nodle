@@ -152,6 +152,12 @@ struct ProjS {
 
 } // namespace core
 
+// `std::visit(overloaded{[](const A &) {...}, [](const B &) {...}}, v)` is a
+// `match` with one case per lambda.
+template <typename... Cases> struct overloaded : Cases... {
+  using Cases::operator()...;
+};
+
 struct Tm {
   using Node =
       std::variant<core::Var, core::Global, core::Axiom, core::Lam, core::App,

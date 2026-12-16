@@ -1,0 +1,139 @@
+#pragma once
+
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "nodle/io/location.hpp"
+#include "nodle/types/eval.hpp"
+#include "nodle/types/term.hpp"
+#include "nodle/types/value.hpp"
+
+namespace nodle::types {
+
+// A term that does not have the type it needs.
+struct TypeError : public KernelError {
+  using KernelError::KernelError;
+};
+
+// The local variables in scope, outermost first.
+struct Ctx {
+  std::vector<std::string> names;
+  std::vector<ValP> types;
+  Env env;
+
+  std::size_t level() const { return env.size(); }
+
+  // `name: type`, bound to a fresh variable.
+  Ctx bind(std::string name, ValP type) const;
+  // `name: type`, bound to `value`, as in `let`.
+  Ctx define(std::string name, ValP type, ValP value) const;
+};
+
+// An elaborated term and its type.
+struct Typed {
+  TmP term;
+  ValP type;
+};
+
+// A global after checking: its type and its value, elaborated.
+struct CheckedGlobal {
+  TmP type;
+  TmP value;
+};
+
+// The parts of the checker that come from later steps.
+struct Tactics {
+  // Proves `goal` when no hypothesis does, such as `arith`. Null on failure.
+  std::function<TmP(const Ctx &, const ValP &goal)> prove;
+  // Whether the certificate of an `Oracle` proves its goal.
+  std::function<bool(const Ctx &, const ValP &goal, const Certificate *)>
+      verify;
+};
+
+/**
+ * Bidirectional type checking. `infer` computes the type of a term and `check`
+ * verifies a term against a type. Both return the term elaborated: surface
+ * forms resolved and coercions between a refinement and its base type
+ * inserted, so that the result only contains core forms.
+ *
+ * @throws TypeError, or KernelError when evaluation runs out of fuel.
+ */
+class Checker {
+public:
+  explicit Checker(const Globals &globals, Tactics tactics = {});
+
+  Typed infer(const Ctx &ctx, const TmP &term);
+  TmP check(const Ctx &ctx, const TmP &term, const ValP &type);
+  // `term : Type`.
+  TmP check_type(const Ctx &ctx, const TmP &term);
+
+  // A proof of `goal`: a hypothesis or a part of one, `Refl` if `goal` is an
+  // equality between convertible sides, or the `prove` tactic. Null if none.
+  TmP prove(const Ctx &ctx, const ValP &goal);
+
+  // A global `value : type`, both closed. `value` may be null.
+  CheckedGlobal definition(const TmP &type, const TmP &value);
+
+  ValP eval(const Ctx &ctx, const TmP &term);
+  // `type` printed with the names of `ctx`.
+  std::string show(const Ctx &ctx, const ValP &type);
+
+  Normalizer &normalizer() { return norm_; }
+
+private:
+  const Globals &globals_;
+  Normalizer norm_;
+  Tactics tactics_;
+
+  bool conv(const Ctx &ctx, const ValP &a, const ValP &b);
+  ValP global_type(const std::string &name,
+                   const std::optional<io::SourceLocation> &location);
+
+  // ==== Rules too long to stay in `infer` and `check` ====
+
+  struct LetBinding {
+    TmP type;
+    TmP value;
+    Ctx body;
+  };
+  LetBinding let_binding(const Ctx &ctx, const core::Let &node);
+
+  // `A` and `B` of `Π(x: A). B` or `Sigma x: A. B`, both types.
+  std::pair<TmP, TmP> family(const Ctx &ctx, const std::string &name,
+                             const TmP &a, const TmP &b);
+
+  Typed infer_lambda(const Ctx &ctx, const core::Lam &node, const TmP &term);
+  Typed infer_application(const Ctx &ctx, const core::App &node,
+                          const TmP &term);
+  Typed infer_nat_rec(const Ctx &ctx, const core::NatRec &node,
+                      const TmP &term);
+  Typed infer_j(const Ctx &ctx, const core::J &node, const TmP &term);
+  // `Fst pair`, or `Snd pair` if `second`.
+  Typed infer_component(const Ctx &ctx, const TmP &pair, bool second,
+                        const TmP &term);
+  Typed infer_field(const Ctx &ctx, const core::FieldS &node, const TmP &term);
+  Typed infer_projection(const Ctx &ctx, const core::ProjS &node,
+                         const TmP &term);
+  TmP check_lambda(const Ctx &ctx, const core::Lam &node, const TmP &term,
+                   const ValP &expected);
+
+  // ==== Pair types: `And A B` and `Sigma x: A. B` ====
+
+  // The type of the first component, or null if `type` is not a pair type.
+  ValP first_type(const ValP &type);
+  // The type of the second component, given the value of the first.
+  ValP second_type(const ValP &type, const ValP &first);
+
+  // ==== Refinements ====
+
+  // `term : actual` used where `expected` is needed.
+  TmP coerce(const Ctx &ctx, const TmP &term, const ValP &actual,
+             const ValP &expected, const ValP &shown);
+  // `proof : type` proves `goal`, itself or through its components.
+  TmP search(const Ctx &ctx, const TmP &proof, const ValP &value,
+             const ValP &type, const ValP &goal);
+};
+
+} // namespace nodle::types

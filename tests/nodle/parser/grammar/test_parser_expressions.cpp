@@ -29,12 +29,6 @@ TEST(ParserExpr, IntegerLiterals) {
   EXPECT_EQ(expr_of("2147483647"), "2147483647");
 }
 
-TEST(ParserExpr, FloatLiterals) {
-  EXPECT_EQ(expr_of("2.5"), "2.5");
-  EXPECT_EQ(expr_of("0.25"), "0.25");
-  EXPECT_EQ(expr_of("10.0"), "10");
-}
-
 TEST(ParserExpr, BooleanLiterals) {
   EXPECT_EQ(expr_of("true"), "true");
   EXPECT_EQ(expr_of("false"), "false");
@@ -48,19 +42,19 @@ TEST(ParserExpr, Variables) {
 TEST(ParserExpr, Self) { EXPECT_EQ(expr_of("self"), "self"); }
 
 TEST(ParserExpr, LiteralKindsAreDistinguished) {
-  // 1 is an integer, 1.0 a float: the printer shows floats without a trailing
-  // ".0", so check the dynamic type through the parser directly.
   auto program = parser_test::parse_source("def f() : Integer = 1");
   auto &body = *parser_test::only_function(*program).body;
   EXPECT_NE(dynamic_cast<const nodle::ast::EInteger *>(&body), nullptr);
 
-  program = parser_test::parse_source("def f() : Float = 1.0");
-  auto &fbody = *parser_test::only_function(*program).body;
-  EXPECT_NE(dynamic_cast<const nodle::ast::EFloat *>(&fbody), nullptr);
-
   program = parser_test::parse_source("def f() : Boolean = true");
   auto &bbody = *parser_test::only_function(*program).body;
   EXPECT_NE(dynamic_cast<const nodle::ast::EBool *>(&bbody), nullptr);
+}
+
+TEST(ParserExpr, FloatsAreNotPartOfTheLanguage) {
+  EXPECT_THROW(expr_of("1.0"), std::runtime_error);
+  EXPECT_THROW(expr_of("x * 2.5"), std::runtime_error);
+  EXPECT_THROW(expr_of("(0 : float)"), std::runtime_error);
 }
 
 // ------------------------------------------------------------------ negation
@@ -98,7 +92,7 @@ TEST(ParserExpr, EveryBinaryOperator) {
 TEST(ParserExpr, BinaryOperatorOperandsAreFullTerms) {
   EXPECT_EQ(expr_of("f(1) + a.b"), "(+ (call f 1) (. a b))");
   EXPECT_EQ(expr_of("true && !false"), "(&& true (! false))");
-  EXPECT_EQ(expr_of("1.5 * 2"), "(* 1.5 2)");
+  EXPECT_EQ(expr_of("x * 2"), "(* x 2)");
 }
 
 // ------------------------------------------------------------------ precedence
@@ -389,7 +383,6 @@ TEST(ParserExprErrors, MissingExpression) {
 
 TEST(ParserExprAnnotation, Simple) {
   EXPECT_EQ(expr_of("(x : int)"), "(: x int)");
-  EXPECT_EQ(expr_of("(0 : float)"), "(: 0 float)");
 }
 
 TEST(ParserExprAnnotation, PartsAreFullExpressions) {

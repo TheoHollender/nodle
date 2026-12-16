@@ -1,7 +1,5 @@
 #include "nodle/codegen/expressions.hpp"
 
-#include <array>
-#include <charconv>
 #include <stdexcept>
 
 #include "nodle/ast/default_visitor.hpp"
@@ -45,15 +43,6 @@ std::string cpp_operator(BinOp op) {
   throw std::logic_error("unknown binary operator");
 }
 
-std::string float_literal(double value) {
-  std::array<char, 32> buffer;
-  char *end =
-      std::to_chars(buffer.data(), buffer.data() + buffer.size(), value).ptr;
-  std::string text(buffer.data(), end);
-  bool looks_like_an_integer = text.find_first_of(".e") == std::string::npos;
-  return looks_like_an_integer ? text + ".0" : text;
-}
-
 using nodle::codegen::ClassNames;
 using nodle::codegen::CodegenError;
 
@@ -69,8 +58,6 @@ public:
   void visit(const Var &node) override {
     if (node.name == "int") {
       result_ = "long long";
-    } else if (node.name == "float") {
-      result_ = "double";
     } else if (node.name == "bool") {
       result_ = "bool";
     } else if (classes_.contains(node.name)) {
@@ -79,7 +66,7 @@ public:
       throw CodegenError(node.source_location,
                          "type `" + node.name +
                              "` has no C++ representation: it is not int, "
-                             "float, bool or a class of the program");
+                             "bool or a class of the program");
     }
   }
 
@@ -150,10 +137,6 @@ public:
 
   void visit(const EInteger &node) override {
     result_ = std::to_string(node.value) + "LL";
-  }
-
-  void visit(const EFloat &node) override {
-    result_ = float_literal(node.value);
   }
 
   void visit(const EBool &node) override {

@@ -77,11 +77,6 @@ inline std::string list(const std::string &head, const std::string &args) {
 inline std::string show(const Expression &e) {
   if (auto *x = dynamic_cast<const EInteger *>(&e))
     return std::to_string(x->value);
-  if (auto *x = dynamic_cast<const EFloat *>(&e)) {
-    std::ostringstream os;
-    os << x->value;
-    return os.str();
-  }
   if (auto *x = dynamic_cast<const EBool *>(&e))
     return x->value ? "true" : "false";
   if (auto *x = dynamic_cast<const Var *>(&e))

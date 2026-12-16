@@ -118,9 +118,6 @@ void BaseAstPrinter::print_field(std::string field, const Node *value) {
 void BaseAstPrinter::visit(const EInteger &node) {
   out_ << "int{" << node.value << "}";
 }
-void BaseAstPrinter::visit(const EFloat &node) {
-  out_ << "float{" << node.value << "}";
-}
 void BaseAstPrinter::visit(const EBool &node) {
   out_ << (node.value ? "bool{true}" : "bool{false}");
 }

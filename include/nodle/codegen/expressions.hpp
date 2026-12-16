@@ -9,7 +9,7 @@ namespace nodle::codegen {
 
 /**
  * The names of the classes declared in the program: the only names, besides
- * int, float and bool, that are C++ types.
+ * int and bool, that are C++ types.
  */
 using ClassNames = std::set<std::string>;
 

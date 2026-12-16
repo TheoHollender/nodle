@@ -48,7 +48,6 @@ protected:
 
 TEST_F(CppTypesOfExpressions, PrimitiveNamesBecomeCppTypes) {
   EXPECT_EQ(cpp_type(*var("int"), classes_), "long long");
-  EXPECT_EQ(cpp_type(*var("float"), classes_), "double");
   EXPECT_EQ(cpp_type(*var("bool"), classes_), "bool");
 }
 
@@ -59,13 +58,13 @@ TEST_F(CppTypesOfExpressions, ClassNamesAreKept) {
 TEST_F(CppTypesOfExpressions, TuplesBecomeStdTuples) {
   vec_ptr<Expression> inner;
   inner.push_back(var("bool"));
-  inner.push_back(var("float"));
+  inner.push_back(var("Point"));
   vec_ptr<Expression> outer;
   outer.push_back(var("int"));
   outer.push_back(std::make_unique<ETuple>(loc(), std::move(inner), loc()));
 
   EXPECT_EQ(cpp_type(ETuple(loc(), std::move(outer), loc()), classes_),
-            "std::tuple<long long, std::tuple<bool, double>>");
+            "std::tuple<long long, std::tuple<bool, Point>>");
 }
 
 TEST_F(CppTypesOfExpressions, DependentTypesAreNotCompiled) {
@@ -111,13 +110,16 @@ TEST_F(CppTypesOfExpressions, AnArrowFromAPropositionIsNotCompiled) {
 
 TEST_F(CppTypesOfExpressions, UnknownNamesHaveNoCppType) {
   // a name that is not a class of the program, such as the parameter `A` of
-  // `A: Type`, or `Nat`
+  // `A: Type`, or `Nat`; `float` is not part of the language
   EXPECT_EQ(error_of(*var("A")),
-            "type `A` has no C++ representation: it is not int, float, bool "
-            "or a class of the program");
+            "type `A` has no C++ representation: it is not int, bool or a "
+            "class of the program");
   EXPECT_EQ(error_of(*var("Nat")),
-            "type `Nat` has no C++ representation: it is not int, float, "
-            "bool or a class of the program");
+            "type `Nat` has no C++ representation: it is not int, bool or a "
+            "class of the program");
+  EXPECT_EQ(error_of(*var("float")),
+            "type `float` has no C++ representation: it is not int, bool or "
+            "a class of the program");
 }
 
 TEST_F(CppTypesOfExpressions, UnknownNamesInsideATupleHaveNoCppType) {

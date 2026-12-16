@@ -44,9 +44,9 @@ TEST(ParserFunction, Parameters) {
 TEST(ParserFunction, ReturnTypes) {
   EXPECT_EQ(program_of("def f() : Boolean = true"),
             "(def f () Boolean [] true)");
-  EXPECT_EQ(program_of("def f() : Float = 1.5"), "(def f () Float [] 1.5)");
-  EXPECT_EQ(program_of("def f() : (Integer, Float) = (1, 2.5)"),
-            "(def f () (tuple Integer Float) [] (tuple 1 2.5))");
+  EXPECT_EQ(program_of("def f() : Float = 1"), "(def f () Float [] 1)");
+  EXPECT_EQ(program_of("def f() : (Integer, Float) = (1, 2)"),
+            "(def f () (tuple Integer Float) [] (tuple 1 2))");
   EXPECT_EQ(program_of("def f(p : Point) : Point = p"),
             "(def f (p:Point) Point [] p)");
 }

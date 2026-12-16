@@ -91,15 +91,12 @@ TEST_F(AstLocation, ExtendNeverShrinksTheLocation) {
 // ==== Leaves ====
 
 TEST_F(AstLocation, LiteralsTakeTheLocationOfTheirToken) {
-  lex("42 3.5 true");
+  lex("42 true");
   EInteger i(tok("42"), 42);
-  EFloat f(tok("3.5"), 3.5);
   EBool b(tok("true"), true);
 
   EXPECT_EQ(text(i), "42");
   EXPECT_EQ(i.value, 42);
-  EXPECT_EQ(text(f), "3.5");
-  EXPECT_DOUBLE_EQ(f.value, 3.5);
   EXPECT_EQ(text(b), "true");
   EXPECT_TRUE(b.value);
 }
@@ -189,15 +186,15 @@ TEST_F(AstLocation, IfSpansFromKeywordToElseBranch) {
 }
 
 TEST_F(AstLocation, TupleIncludesItsParentheses) {
-  lex("(2, 3.5)");
+  lex("(2, true)");
   vec_ptr<Expression> values;
   values.push_back(std::make_unique<EInteger>(tok("2"), 2));
-  values.push_back(std::make_unique<EFloat>(tok("3.5"), 3.5));
+  values.push_back(std::make_unique<EBool>(tok("true"), true));
   ETuple t(tok("("), std::move(values), tok(")"));
 
-  EXPECT_EQ(text(t), "(2, 3.5)");
+  EXPECT_EQ(text(t), "(2, true)");
   ASSERT_EQ(t.values.size(), 2u);
-  EXPECT_EQ(text(*t.values[1]), "3.5");
+  EXPECT_EQ(text(*t.values[1]), "true");
 }
 
 TEST_F(AstLocation, FieldAccessSpansFromObjectToField) {

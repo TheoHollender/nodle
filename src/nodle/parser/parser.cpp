@@ -189,11 +189,6 @@ auto make_term_rule() {
         return std::make_unique<EInteger>(
             tok.source_location(), std::atoi(std::string(tok.text()).c_str()));
       });
-  auto float_literal =
-      rules::TokenRule{L_FLOAT}.map<std::unique_ptr<Expression>>([](Token tok) {
-        return std::make_unique<EFloat>(
-            tok.source_location(), std::atof(std::string(tok.text()).c_str()));
-      });
   auto true_literal =
       rules::TokenRule{L_TRUE}.map<std::unique_ptr<Expression>>([](Token tok) {
         return std::make_unique<EBool>(tok.source_location(), true);
@@ -212,8 +207,7 @@ auto make_term_rule() {
                 return std::make_unique<Not>(tok.source_location(),
                                              std::move(expr));
               });
-  auto type_keyword = (rules::TokenRule{K_INT} | rules::TokenRule{K_FLOAT} |
-                       rules::TokenRule{K_BOOL})
+  auto type_keyword = (rules::TokenRule{K_INT} | rules::TokenRule{K_BOOL})
                           .map<ptr<Expression>>([](Token tok) {
                             return std::make_unique<Var>(
                                 tok.source_location(), std::string(tok.text()));
@@ -224,8 +218,7 @@ auto make_term_rule() {
     return std::make_unique<Universe>(tok.source_location());
   });
 
-  return int_literal | float_literal | true_literal | false_literal |
-         type_keyword | universe |
+  return int_literal | true_literal | false_literal | type_keyword | universe |
          rules::CallRule<ptr<Expression>, object>("object") | not_literal |
          rules::CallRule<ptr<Expression>, parenthesized>("parenthesized");
 }

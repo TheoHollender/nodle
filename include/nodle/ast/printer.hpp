@@ -42,7 +42,6 @@ public:
 
   // Expressions
   void visit(const EInteger &node) override;
-  void visit(const EFloat &node) override;
   void visit(const EBool &node) override;
   void visit(const Var &node) override;
   void visit(const ETuple &node) override;
@@ -101,7 +100,6 @@ public:
 
   // Expressions
   void visit(const EInteger &node) override;
-  void visit(const EFloat &node) override;
   void visit(const EBool &node) override;
   void visit(const Var &node) override;
   void visit(const ETuple &node) override;
@@ -153,7 +151,6 @@ public:
 
   // Expressions
   void visit(const EInteger &node) override;
-  void visit(const EFloat &node) override;
   void visit(const EBool &node) override;
   void visit(const Var &node) override;
   void visit(const ETuple &node) override;

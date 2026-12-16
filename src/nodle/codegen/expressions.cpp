@@ -1,6 +1,8 @@
 #include "nodle/codegen/expressions.hpp"
 
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include "nodle/ast/default_visitor.hpp"
 #include "nodle/codegen/program.hpp"
@@ -45,6 +47,7 @@ std::string cpp_operator(BinOp op) {
 
 using nodle::codegen::ClassNames;
 using nodle::codegen::CodegenError;
+using nodle::codegen::Scope;
 
 class TypeTranslator : public DefaultVisitor {
 public:
@@ -112,10 +115,7 @@ private:
 
 class Translator : public DefaultVisitor {
 public:
-  // `classes` gives the types of parameters. Inside a class, lambdas capture
-  // `this` explicitly: C++20 deprecates its implicit capture by `[=]`.
-  explicit Translator(const ClassNames &classes, bool inside_class = false)
-      : classes_(classes), inside_class_(inside_class) {}
+  explicit Translator(nodle::codegen::Scope scope) : scope_(std::move(scope)) {}
 
   std::string translate(const Node &node) {
     node.accept(*this);
@@ -169,8 +169,20 @@ public:
     result_ = translate(*node.object) + "." + node.field;
   }
 
+  // The arguments of erased parameters are dropped.
   void visit(const Call &node) override {
-    result_ = translate(*node.object) + "(" + translate_all(node.args) + ")";
+    const std::vector<bool> *erased = erased_params(*node.object);
+    std::string list;
+    for (std::size_t i = 0; i < node.args.size(); i++) {
+      if (erased != nullptr && i < erased->size() && (*erased)[i]) {
+        continue;
+      }
+      if (!list.empty()) {
+        list += ", ";
+      }
+      list += translate(*node.args[i]);
+    }
+    result_ = translate(*node.object) + "(" + list + ")";
   }
 
   void visit(const Annotation &node) override {
@@ -180,18 +192,25 @@ public:
   void visit(const Follows &node) override { not_compiled(node, "`follows`"); }
   void visit(const Forall &node) override { not_compiled(node, "`forall`"); }
   void visit(const Exists &node) override { not_compiled(node, "`exists`"); }
-  // the parameter types are explicit, and C++ deduces the result type
+  // The parameter types are explicit, and C++ deduces the result type.
+  // Inside a class, lambdas capture `this` explicitly: C++20 deprecates its
+  // implicit capture by `[=]`.
   void visit(const Lambda &node) override {
-    result_ = std::string(inside_class_ ? "[=, this]" : "[=]") + "(" +
-              translate_all(node.params) + ") { return " +
-              translate(*node.body) + "; }";
+    nodle::codegen::Scope body = scope_;
+    for (const auto &param : node.params) {
+      body.locals.insert(param->name);
+    }
+    result_ = std::string(scope_.class_name.empty() ? "[=]" : "[=, this]") +
+              "(" + translate_all(node.params) + ") { return " +
+              Translator(std::move(body)).translate(*node.body) + "; }";
   }
   void visit(const Universe &node) override { not_compiled(node, "`Type`"); }
 
   // ==== Parameters ====
 
   void visit(const Param &node) override {
-    result_ = TypeTranslator(classes_).translate(*node.type) + " " + node.name;
+    result_ =
+        TypeTranslator(scope_.classes).translate(*node.type) + " " + node.name;
   }
 
   void visit_other(const Node &) override {
@@ -199,9 +218,47 @@ public:
   }
 
 private:
-  const ClassNames &classes_;
-  bool inside_class_;
+  nodle::codegen::Scope scope_;
   std::string result_;
+
+  // Whether each parameter of the callee `object` is erased; null if none is
+  // or the callee is not known.
+  const std::vector<bool> *erased_params(const Expression &object) const {
+    if (scope_.erased == nullptr) {
+      return nullptr;
+    }
+    if (const auto *var = dynamic_cast<const Var *>(&object)) {
+      if (scope_.locals.contains(var->name)) {
+        return nullptr;
+      }
+      if (!scope_.class_name.empty()) {
+        if (const auto *method = find(scope_.class_name + "." + var->name)) {
+          return method;
+        }
+      }
+      return find(var->name);
+    }
+    if (const auto *access = dynamic_cast<const FieldAccess *>(&object)) {
+      if (dynamic_cast<const Self *>(access->object.get()) != nullptr &&
+          !scope_.class_name.empty()) {
+        return find(scope_.class_name + "." + access->field);
+      }
+      if (scope_.erased->ambiguous.contains(access->field)) {
+        throw CodegenError(access->source_location,
+                           "methods named `" + access->field +
+                               "` erase different parameters in different "
+                               "classes, and codegen does not know the "
+                               "class of this object");
+      }
+      return find("." + access->field);
+    }
+    return nullptr;
+  }
+
+  const std::vector<bool> *find(const std::string &callee) const {
+    auto it = scope_.erased->callees.find(callee);
+    return it == scope_.erased->callees.end() ? nullptr : &it->second;
+  }
 
   [[noreturn]] static void not_compiled(const Node &node,
                                         const std::string &construct) {
@@ -217,12 +274,16 @@ std::string nodle::codegen::cpp_type(const Type &type,
 }
 
 std::string nodle::codegen::cpp_expression(const Expression &expression,
-                                           const ClassNames &classes,
-                                           bool inside_class) {
-  return Translator(classes, inside_class).translate(expression);
+                                           const ClassNames &classes) {
+  return Translator(Scope{classes, nullptr, "", {}}).translate(expression);
+}
+
+std::string nodle::codegen::cpp_expression(const Expression &expression,
+                                           const Scope &scope) {
+  return Translator(scope).translate(expression);
 }
 
 std::string nodle::codegen::cpp_parameters(const Params &params,
                                            const ClassNames &classes) {
-  return Translator(classes).translate_all(params);
+  return Translator(Scope{classes, nullptr, "", {}}).translate_all(params);
 }

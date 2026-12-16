@@ -150,6 +150,13 @@ struct ProjS {
   std::size_t index;
 };
 
+// `fn` applied to a proof of each proposition its type still takes, which the
+// checker finds: a constructor call `C(args)` leaves the proofs of the
+// invariants of `C` out.
+struct ProveS {
+  TmP fn;
+};
+
 } // namespace core
 
 // `std::visit(overloaded{[](const A &) {...}, [](const B &) {...}}, v)` is a
@@ -167,7 +174,7 @@ struct Tm {
                    core::NatRec, core::ToInt, core::Eq, core::Refl, core::J,
                    core::Le, core::Lt, core::And, core::Sigma, core::Pair,
                    core::Fst, core::Snd, core::Oracle, core::CmpS, core::AndS,
-                   core::FieldS, core::ProjS>;
+                   core::FieldS, core::ProjS, core::ProveS>;
 
   Node node;
   std::optional<io::SourceLocation> location;

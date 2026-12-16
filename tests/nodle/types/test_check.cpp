@@ -6,6 +6,7 @@
 #include "nodle/io/file.hpp"
 #include "nodle/io/location.hpp"
 #include "nodle/types/check.hpp"
+#include "nodle/types/smt.hpp"
 #include "nodle/types/term.hpp"
 
 #include "builders.hpp"
@@ -286,12 +287,37 @@ TEST_F(Check, FieldsOfAClass) {
 }
 
 TEST_F(Check, OracleNeedsAVerifier) {
-  TmP oracle = make(core::Oracle{le(lit(0), lit(1)), nullptr});
-  EXPECT_EQ(infer_error(oracle), "the certificate does not prove Le(0, 1)");
+  bind("y", int_type());
+  auto cert = std::make_shared<const Certificate>();
+  TmP oracle = make(core::Oracle{le(lit(0), var(0)), cert});
+  EXPECT_EQ(infer_error(oracle), "the certificate does not prove Le(0, y)");
   tactics_.verify = [](const Ctx &, const ValP &, const Certificate *) {
     return true;
   };
-  EXPECT_EQ(type_of(oracle), "Le(0, 1)");
+  EXPECT_EQ(type_of(oracle), "Le(0, y)");
+}
+
+TEST_F(Check, AnOracleWithoutCertificateProvesATrueComparisonOfLiterals) {
+  EXPECT_EQ(type_of(make(core::Oracle{le(lit(0), lit(1)), nullptr})),
+            "Le(0, 1)");
+  EXPECT_EQ(infer_error(make(core::Oracle{le(lit(1), lit(0)), nullptr})),
+            "the certificate does not prove Le(1, 0)");
+  bind("y", int_type());
+  EXPECT_EQ(infer_error(make(core::Oracle{le(lit(0), var(0)), nullptr})),
+            "the certificate does not prove Le(0, y)");
+}
+
+TEST_F(Check, ATrueComparisonOfLiteralsIsProved) {
+  TmP natural = sigma("x", int_type(), le(lit(0), var(0)));
+  EXPECT_EQ(checked(lit(5), natural), "Pair(5, Oracle(Le(0, 5)))");
+}
+
+TEST_F(Check, AConjunctionIsProvedPartByPart) {
+  bind("y", int_type());
+  bind("h", le(lit(0), var(0)));
+  TmP both = sigma("x", int_type(),
+                   make(core::And{le(lit(0), var(0)), le(lit(1), lit(2))}));
+  EXPECT_EQ(checked(var(1), both), "Pair(y, Pair(h, Oracle(Le(1, 2))))");
 }
 
 // ==== Refinement coercions ====
@@ -345,8 +371,9 @@ TEST_F(Check, TheProveTacticIsTriedLast) {
   tactics_.prove = [](const Ctx &, const ValP &) {
     return make(core::Axiom{"trust"});
   };
+  bind("y", int_type());
   TmP natural = sigma("x", int_type(), le(lit(0), var(0)));
-  EXPECT_EQ(checked(lit(5), natural), "Pair(5, trust)");
+  EXPECT_EQ(checked(var(0), natural), "Pair(y, trust)");
 }
 
 // ==== Declarations ====

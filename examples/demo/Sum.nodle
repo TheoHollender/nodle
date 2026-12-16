@@ -1,0 +1,22 @@
+
+def sum (x: int, y: int): int =
+    x + y
+
+override def sum (x: int, y: int): int =
+    such that (x == 0)
+    y
+prove equivalence
+    use z3()
+
+override def sum (x: int, y: int): int =
+    such that (y == 0)
+    x
+prove equivalence
+    use z3()
+
+def main (): int =
+    println((
+        sum(1, 2),
+        sum(0, 2),
+        sum(2, 0)
+    ))

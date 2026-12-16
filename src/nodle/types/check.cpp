@@ -23,6 +23,32 @@ const std::vector<ValP> *args_of(const ValP &v, Ctor ctor) {
 
 bool is(const ValP &v, Ctor ctor) { return args_of(v, ctor) != nullptr; }
 
+// Whether `goal` is a true comparison `Le` or `Lt` of two literals, which
+// computation proves.
+bool decide(const ValP &goal) {
+  const auto *le = args_of(goal, Ctor::Le);
+  const auto *lt = args_of(goal, Ctor::Lt);
+  const auto *args = le != nullptr ? le : lt;
+  if (args == nullptr) {
+    return false;
+  }
+  const auto *a = (*args)[0]->as<val::IntLit>();
+  const auto *b = (*args)[1]->as<val::IntLit>();
+  if (a == nullptr || b == nullptr) {
+    return false;
+  }
+  return le != nullptr ? a->value <= b->value : a->value < b->value;
+}
+
+// Whether `type` is a proposition that `prove` may establish: an equality, a
+// comparison, or a conjunction of propositions.
+bool proposition(const ValP &type) {
+  if (const auto *both = args_of(type, Ctor::And)) {
+    return proposition((*both)[0]) && proposition((*both)[1]);
+  }
+  return is(type, Ctor::Eq) || is(type, Ctor::Le) || is(type, Ctor::Lt);
+}
+
 ValP universe() { return con(Ctor::Universe); }
 ValP integer() { return con(Ctor::Int); }
 ValP boolean() { return con(Ctor::Bool); }
@@ -240,7 +266,11 @@ Typed Checker::infer(const Ctx &ctx, const TmP &term) {
           [&](const core::Oracle &n) -> Typed {
             TmP goal = check_type(ctx, n.goal);
             ValP gv = eval(ctx, goal);
-            if (!tactics_.verify || !tactics_.verify(ctx, gv, n.cert.get())) {
+            bool proved =
+                n.cert == nullptr
+                    ? decide(gv)
+                    : tactics_.verify && tactics_.verify(ctx, gv, n.cert.get());
+            if (!proved) {
               fail(loc, "the certificate does not prove " + show(ctx, gv));
             }
             return {at(core::Oracle{goal, n.cert}), gv};
@@ -256,6 +286,7 @@ Typed Checker::infer(const Ctx &ctx, const TmP &term) {
           },
           [&](const core::FieldS &n) { return infer_field(ctx, n, term); },
           [&](const core::ProjS &n) { return infer_projection(ctx, n, term); },
+          [&](const core::ProveS &n) { return infer_proofs(ctx, n, term); },
       },
       term->node);
 }
@@ -429,6 +460,7 @@ Typed Checker::infer_component(const Ctx &ctx, const TmP &pair, bool second,
                                const TmP &term) {
   const Location &loc = term->location;
   Typed p = infer(ctx, pair);
+  p.type = readable(p.type);
   ValP first = first_type(p.type);
   if (first == nullptr) {
     fail(loc, show(ctx, p.type) + " is not a pair");
@@ -454,6 +486,27 @@ Typed Checker::infer_field(const Ctx &ctx, const core::FieldS &node,
   }
   TmP member = make(core::Global{c->name + "." + node.field}, loc);
   return infer(ctx, make(core::App{member, object.term}, loc));
+}
+
+// `C(args)` is `C.mk args`, then a proof of each invariant, unless the call
+// gives them.
+Typed Checker::infer_proofs(const Ctx &ctx, const core::ProveS &node,
+                            const TmP &term) {
+  const Location &loc = term->location;
+  Typed fn = infer(ctx, node.fn);
+  while (const auto *p = fn.type->as<val::Pi>()) {
+    if (!proposition(p->domain)) {
+      break;
+    }
+    TmP proof = prove(ctx, p->domain);
+    if (proof == nullptr) {
+      fail(loc, "could not prove " + show(ctx, p->domain) +
+                    ", which the call needs");
+    }
+    fn = {make(core::App{fn.term, proof}, loc),
+          norm_.apply(p->codomain, eval(ctx, proof))};
+  }
+  return fn;
 }
 
 // A tuple `e` of `n` components is `(Refl(n), values)` (see `tuple_value`).
@@ -572,6 +625,22 @@ TmP Checker::check_lambda(const Ctx &ctx, const core::Lam &node,
 
 // ==== Pair types ====
 
+ValP Checker::readable(const ValP &type) {
+  const auto *n = type->as<val::Neutral>();
+  const auto *c = n != nullptr && n->spine.empty()
+                      ? std::get_if<head::Global>(&n->head)
+                      : nullptr;
+  if (c == nullptr) {
+    return type;
+  }
+  auto it = globals_.find(c->name);
+  if (it == globals_.end() || it->second.transparent ||
+      it->second.value == nullptr) {
+    return type;
+  }
+  return norm_.eval({}, it->second.value);
+}
+
 ValP Checker::first_type(const ValP &type) {
   if (const auto *both = args_of(type, Ctor::And)) {
     return (*both)[0];
@@ -627,6 +696,16 @@ TmP Checker::prove(const Ctx &ctx, const ValP &goal) {
       eq != nullptr && conv(ctx, (*eq)[1], (*eq)[2])) {
     return make(core::Refl{norm_.quote(ctx.level(), (*eq)[1])});
   }
+  if (const auto *both = args_of(goal, Ctor::And)) {
+    TmP lhs = prove(ctx, (*both)[0]);
+    TmP rhs = lhs != nullptr ? prove(ctx, (*both)[1]) : nullptr;
+    if (rhs != nullptr) {
+      return make(core::Pair{lhs, rhs});
+    }
+  }
+  if (decide(goal)) {
+    return make(core::Oracle{norm_.quote(ctx.level(), goal), nullptr});
+  }
   return tactics_.prove ? tactics_.prove(ctx, goal) : nullptr;
 }
 
@@ -634,6 +713,9 @@ TmP Checker::search(const Ctx &ctx, const TmP &proof, const ValP &value,
                     const ValP &type, const ValP &goal) {
   if (conv(ctx, type, goal)) {
     return proof;
+  }
+  if (ValP body = readable(type); body != type) {
+    return search(ctx, proof, value, body, goal);
   }
   ValP first = first_type(type);
   if (first == nullptr) {

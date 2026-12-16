@@ -65,6 +65,7 @@ Children children_of(const core::CmpS &n) { return {{n.lhs, 0}, {n.rhs, 0}}; }
 Children children_of(const core::AndS &n) { return {{n.lhs, 0}, {n.rhs, 0}}; }
 Children children_of(const core::FieldS &n) { return {{n.object, 0}}; }
 Children children_of(const core::ProjS &n) { return {{n.tuple, 0}}; }
+Children children_of(const core::ProveS &n) { return {{n.fn, 0}}; }
 
 template <typename T, typename... Ts>
 constexpr bool is_one_of = (std::is_same_v<T, Ts> || ...);
@@ -305,6 +306,7 @@ private:
   std::string print(const core::ProjS &n) {
     return print(n.tuple) + "." + std::to_string(n.index);
   }
+  std::string print(const core::ProveS &n) { return call("Prove", {n.fn}); }
 };
 
 } // namespace

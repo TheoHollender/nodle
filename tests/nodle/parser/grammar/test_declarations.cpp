@@ -270,6 +270,14 @@ TEST(ParserClass, ValDefinition) {
             "(class C () (val x Integer 1))");
 }
 
+TEST(ParserClass, ValDeclaration) {
+  // a field the constructor takes
+  EXPECT_EQ(program_of("class C() : val x : Integer"),
+            "(class C () (val x Integer))");
+  EXPECT_EQ(program_of("class C() : val x : Integer val y : Integer = x"),
+            "(class C () (val x Integer) (val y Integer x))");
+}
+
 TEST(ParserClass, Method) {
   EXPECT_EQ(program_of("class C() : method def f() : Integer = 1"),
             "(class C () (method (def f () Integer [] 1)))");
@@ -323,8 +331,6 @@ TEST(ParserClassErrors, Malformed) {
   expect_syntax_error("class C()");
   expect_syntax_error("class C() :");
   expect_syntax_error("class : val x : Integer = 1");
-  expect_syntax_error(
-      "class C() : val x : Integer"); // a class value needs a definition
   expect_syntax_error("class C() : val x : Integer =");
   expect_syntax_error("class C() : val x = 1");
   expect_syntax_error("class C() : x");

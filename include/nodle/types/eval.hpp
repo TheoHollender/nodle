@@ -14,8 +14,10 @@ namespace nodle::types {
 
 struct GlobalDef {
   TmP type;
-  // Null for a global without a body, such as a class seen from outside.
+  // Null for a global without a body.
   TmP value;
+  // An opaque global with a value is a class seen from outside: the checker
+  // only reads its body for the components of a value of the class.
   bool transparent = true;
 };
 

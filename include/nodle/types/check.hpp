@@ -81,8 +81,11 @@ public:
   // `term : Type`.
   TmP check_type(const Ctx &ctx, const TmP &term);
 
-  // A proof of `goal`: a hypothesis or a part of one, `Refl` if `goal` is an
-  // equality between convertible sides, or the `prove` tactic. Null if none.
+  // A proof of `goal`: a hypothesis or a part of one, such as an invariant of
+  // a value of a class, `Refl` if `goal` is an equality between convertible
+  // sides, a pair of proofs for a conjunction, an `Oracle` without
+  // certificate for a true comparison of two literals, or the `prove` tactic.
+  // Null if none.
   TmP prove(const Ctx &ctx, const ValP &goal);
 
   // A global `value : type`, both closed. `value` may be null. The fuel of
@@ -127,6 +130,8 @@ private:
   Typed infer_component(const Ctx &ctx, const TmP &pair, bool second,
                         const TmP &term);
   Typed infer_field(const Ctx &ctx, const core::FieldS &node, const TmP &term);
+  // `Prove(fn)`: `fn` applied to a proof of each proposition it still takes.
+  Typed infer_proofs(const Ctx &ctx, const core::ProveS &node, const TmP &term);
   Typed infer_projection(const Ctx &ctx, const core::ProjS &node,
                          const TmP &term);
   // The number of components of a tuple of type `type` (see `tuple_type`),
@@ -140,6 +145,9 @@ private:
 
   // ==== Pair types: `And A B` and `Sigma x: A. B` ====
 
+  // The body of `type` if it is a class, whose components may be read but
+  // not built: the fields and the proofs of the invariants. Else `type`.
+  ValP readable(const ValP &type);
   // The type of the first component, or null if `type` is not a pair type.
   ValP first_type(const ValP &type);
   // The type of the second component, given the value of the first.

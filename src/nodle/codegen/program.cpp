@@ -1,10 +1,14 @@
 #include "nodle/codegen/program.hpp"
 
+#include <optional>
 #include <sstream>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "nodle/codegen/expressions.hpp"
 #include "nodle/codegen/prelude.hpp"
+#include "nodle/codegen/signatures.hpp"
 
 using namespace nodle::ast;
 using namespace nodle::codegen;
@@ -47,116 +51,315 @@ bool is_erased(const Member &member) {
          dynamic_cast<const Prove *>(&member) != nullptr;
 }
 
-std::string signature(const Function &fn, const ClassNames &classes) {
-  return cpp_type(*fn.return_type, classes) + " " + fn.name + "(" +
-         cpp_parameters(fn.params, classes) + ")";
-}
+// A field that the constructor takes: a parameter of the class, or a `val`
+// without an initializer.
+struct Value {
+  std::string name;
+  const Type *type;
+};
 
-std::string definition(const std::string &signature, const Expression &body,
-                       const ClassNames &classes, bool inside_class) {
-  return signature + " {\n  return " +
-         cpp_expression(body, classes, inside_class) + ";\n}\n";
-}
-
-std::string translate_class(const ClassDecl &cls, const ClassNames &classes) {
-  std::vector<std::string> fields;
-  std::vector<std::string> initializers;
-  std::string methods;
-
-  auto add_field = [&](const Type &type, const std::string &name,
-                       const std::string &value) {
-    fields.push_back(cpp_type(type, classes) + " " + name + ";");
-    initializers.push_back(name + "(" + value + ")");
-  };
-
+// The values of `cls`, in the order of the arguments of its constructor: the
+// parameters, then the `val`s without an initializer.
+std::vector<Value> values(const ClassDecl &cls) {
+  std::vector<Value> result;
   for (const auto &param : cls.params) {
-    add_field(*param->type, param->name, param->name);
+    result.push_back({param->name, param->type.get()});
   }
   for (const auto &member : cls.members) {
-    if (auto *val = dynamic_cast<const ValDef *>(member.get())) {
-      add_field(*val->type, val->name,
-                cpp_expression(*val->value, classes, true));
-    } else if (auto *method = dynamic_cast<const Method *>(member.get())) {
-      if (!method->fn.is_override) {
-        methods += "\n" + definition(signature(method->fn, classes) + " const",
-                                     *method->fn.body, classes, true);
+    if (const auto *val = dynamic_cast<const ValDecl *>(member.get())) {
+      result.push_back({val->name, val->type.get()});
+    }
+  }
+  return result;
+}
+
+// The number of arguments of the constructor of `cls`: its values, then a
+// proof of each invariant.
+std::size_t constructor_arity(const ClassDecl &cls) {
+  std::size_t arity = values(cls).size();
+  for (const auto &member : cls.members) {
+    arity += dynamic_cast<const SuchThat *>(member.get()) != nullptr;
+  }
+  return arity;
+}
+
+class ProgramTranslator {
+public:
+  ProgramTranslator(const std::vector<const Program *> &programs,
+                    const CheckedTypes *types)
+      : programs_(programs), types_(types) {
+    // a type may name a class declared later, or in another file
+    for (const Program *program : programs_) {
+      for (const auto &decl : program->decls) {
+        if (const auto *cls = dynamic_cast<const ClassDecl *>(decl.get())) {
+          classes_.insert(cls->name);
+        }
       }
-    } else if (!is_erased(*member)) {
-      throw std::logic_error("unknown class member kind");
+    }
+    if (types_ != nullptr) {
+      collect_erased_params();
     }
   }
 
-  std::string constructor =
-      cls.name + "(" + cpp_parameters(cls.params, classes) + ")";
-  if (!initializers.empty()) {
-    constructor += " : " + join(initializers, ", ");
+  std::string translate() const {
+    std::string struct_declarations;
+    std::string prototypes;
+    std::string classes;
+    std::string functions;
+    bool has_main = false;
+
+    for (const Program *program : programs_) {
+      for (const auto &decl : program->decls) {
+        if (const auto *cls = dynamic_cast<const ClassDecl *>(decl.get())) {
+          struct_declarations += "struct " + cls->name + ";\n";
+          classes += "\n" + translate_class(*cls);
+        } else if (const auto *fn =
+                       dynamic_cast<const FunctionDecl *>(decl.get())) {
+          // an override is an alternative definition, checked by its `prove
+          // equivalence`: the original definition is the code
+          if (fn->fn.is_override) {
+            continue;
+          }
+          std::optional<std::string> head =
+              signature(fn->fn, checked(fn->fn.name, fn->fn.params.size()));
+          if (!head) {
+            continue;
+          }
+          prototypes += *head + ";\n";
+          functions += "\n" + definition(*head, fn->fn, "", {});
+          has_main |= fn->fn.name == "main" && fn->fn.params.empty();
+        } else if (dynamic_cast<const GraphDecl *>(decl.get()) != nullptr) {
+          throw CodegenError(decl->source_location,
+                             "graphs are not supported by the C++ backend yet");
+        } else if (!is_erased(*decl)) {
+          throw std::logic_error("unknown declaration kind");
+        }
+      }
+    }
+
+    std::vector<std::string> paths;
+    for (const Program *program : programs_) {
+      paths.push_back(program->source_location.file()->path().string());
+    }
+    std::string code = "// Generated by the Nodle compiler from " +
+                       join(paths, ", ") + ".\n\n";
+    code += cpp_prelude();
+    code += "\nnamespace nodle_program {\n";
+    if (!struct_declarations.empty()) {
+      code += "\n" + struct_declarations;
+    }
+    if (!prototypes.empty()) {
+      code += "\n" + prototypes;
+    }
+    code += classes + functions;
+    code += "\n} // namespace nodle_program\n";
+    if (has_main) {
+      code += "\nint main() { return nodle_program::main(); }\n";
+    }
+    return code;
   }
 
-  std::string body;
-  for (const auto &field : fields) {
-    body += field + "\n";
-  }
-  if (!fields.empty()) {
-    body += "\n";
-  }
-  body += constructor + " {}\n" + methods;
+private:
+  const std::vector<const Program *> &programs_;
+  const CheckedTypes *types_;
+  ClassNames classes_;
+  ErasedParams erased_;
 
-  return "struct " + cls.name + " {\n" + indent(body) + "};\n";
-}
+  // The checked signature of global `name`, if the check ran and covered it.
+  std::optional<Signature> checked(const std::string &name,
+                                   std::size_t arity) const {
+    if (types_ == nullptr) {
+      return std::nullopt;
+    }
+    return types_->signature(name, arity);
+  }
+
+  // The parameters each callee erases.
+  void collect_erased_params() {
+    for (const Program *program : programs_) {
+      for (const auto &decl : program->decls) {
+        if (const auto *fn = dynamic_cast<const FunctionDecl *>(decl.get())) {
+          if (fn->fn.is_override) {
+            continue;
+          }
+          if (auto sig = checked(fn->fn.name, fn->fn.params.size())) {
+            erased_.callees[fn->fn.name] = sig->erased();
+          }
+        } else if (const auto *cls =
+                       dynamic_cast<const ClassDecl *>(decl.get())) {
+          if (auto sig = checked(cls->name + ".mk", constructor_arity(*cls))) {
+            erased_.callees[cls->name] = sig->erased();
+          }
+          for (const auto &member : cls->members) {
+            const auto *method = dynamic_cast<const Method *>(member.get());
+            if (method != nullptr && !method->fn.is_override) {
+              collect_method(cls->name, method->fn);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // A method `m` called on an object is looked up by its name alone, which
+  // is ambiguous if two classes erase different parameters of their `m`.
+  void collect_method(const std::string &cls, const Function &fn) {
+    auto sig = checked(cls + "." + fn.name, fn.params.size() + 1);
+    if (!sig) {
+      return;
+    }
+    // the first parameter is `self`
+    std::vector<bool> erased = sig->erased();
+    erased.erase(erased.begin());
+    erased_.callees[cls + "." + fn.name] = erased;
+
+    auto [it, added] = erased_.callees.emplace("." + fn.name, erased);
+    if (!added && it->second != erased) {
+      erased_.ambiguous.insert(fn.name);
+    }
+  }
+
+  // The C++ type of `type`, from its checked form `checked` when there is
+  // one, which must not be erased.
+  std::string type_text(const Type &type, const Repr *checked) const {
+    if (checked == nullptr) {
+      return cpp_type(type, classes_);
+    }
+    if (checked->kind == Repr::Kind::None) {
+      throw CodegenError(type.source_location, checked->text);
+    }
+    return checked->text;
+  }
+
+  // `R f(A a, B b)`, without the erased parameters; empty if the result is
+  // erased. The parameters of `sig` start at `offset`: a method takes `self`
+  // first.
+  std::optional<std::string> signature(const Function &fn,
+                                       const std::optional<Signature> &sig,
+                                       std::size_t offset = 0) const {
+    if (sig && sig->result.erased()) {
+      return std::nullopt;
+    }
+    std::vector<std::string> params;
+    for (std::size_t i = 0; i < fn.params.size(); i++) {
+      const Param &param = *fn.params[i];
+      const Repr *checked = sig ? &sig->params[offset + i] : nullptr;
+      if (checked != nullptr && checked->erased()) {
+        continue;
+      }
+      params.push_back(type_text(*param.type, checked) + " " + param.name);
+    }
+    return type_text(*fn.return_type, sig ? &sig->result : nullptr) + " " +
+           fn.name + "(" + join(params, ", ") + ")";
+  }
+
+  Scope scope(const std::string &class_name,
+              std::set<std::string> locals) const {
+    return Scope{classes_, types_ != nullptr ? &erased_ : nullptr, class_name,
+                 std::move(locals)};
+  }
+
+  // `head` and the body of `fn`. `members` are the fields of its class.
+  std::string definition(const std::string &head, const Function &fn,
+                         const std::string &class_name,
+                         std::set<std::string> members) const {
+    for (const auto &param : fn.params) {
+      members.insert(param->name);
+    }
+    return head + " {\n  return " +
+           cpp_expression(*fn.body, scope(class_name, std::move(members))) +
+           ";\n}\n";
+  }
+
+  std::string translate_class(const ClassDecl &cls) const {
+    std::vector<std::string> fields;
+    std::vector<std::string> params;
+    std::vector<std::string> initializers;
+    std::string methods;
+
+    const std::vector<Value> all = values(cls);
+    std::set<std::string> members;
+    for (const Value &value : all) {
+      members.insert(value.name);
+    }
+    for (const auto &member : cls.members) {
+      if (const auto *val = dynamic_cast<const ValDef *>(member.get())) {
+        members.insert(val->name);
+      }
+    }
+
+    // The values come first, so that a `val` initializer may read any of
+    // them.
+    std::optional<Signature> constructor =
+        checked(cls.name + ".mk", constructor_arity(cls));
+    for (std::size_t i = 0; i < all.size(); i++) {
+      const Repr *checked = constructor ? &constructor->params[i] : nullptr;
+      if (checked != nullptr && checked->erased()) {
+        continue;
+      }
+      std::string type = type_text(*all[i].type, checked);
+      fields.push_back(type + " " + all[i].name + ";");
+      params.push_back(type + " " + all[i].name);
+      initializers.push_back(all[i].name + "(" + all[i].name + ")");
+    }
+
+    for (const auto &member : cls.members) {
+      if (const auto *val = dynamic_cast<const ValDef *>(member.get())) {
+        if (val->type == nullptr) {
+          throw CodegenError(val->source_location,
+                             "a `val` with an initializer needs a type");
+        }
+        std::optional<Signature> sig = checked(cls.name + "." + val->name, 1);
+        if (sig && sig->result.erased()) {
+          continue;
+        }
+        fields.push_back(type_text(*val->type, sig ? &sig->result : nullptr) +
+                         " " + val->name + ";");
+        initializers.push_back(
+            val->name + "(" +
+            cpp_expression(*val->value, scope(cls.name, members)) + ")");
+      } else if (const auto *method =
+                     dynamic_cast<const Method *>(member.get())) {
+        const Function &fn = method->fn;
+        if (fn.is_override) {
+          continue;
+        }
+        std::optional<std::string> head = signature(
+            fn, checked(cls.name + "." + fn.name, fn.params.size() + 1), 1);
+        if (head) {
+          methods += "\n" + definition(*head + " const", fn, cls.name, members);
+        }
+      } else if (dynamic_cast<const ValDecl *>(member.get()) == nullptr &&
+                 !is_erased(*member)) {
+        throw std::logic_error("unknown class member kind");
+      }
+    }
+
+    std::string constructor_code = cls.name + "(" + join(params, ", ") + ")";
+    if (!initializers.empty()) {
+      constructor_code += " : " + join(initializers, ", ");
+    }
+
+    std::string body;
+    for (const auto &field : fields) {
+      body += field + "\n";
+    }
+    if (!fields.empty()) {
+      body += "\n";
+    }
+    body += constructor_code + " {}\n" + methods;
+
+    return "struct " + cls.name + " {\n" + indent(body) + "};\n";
+  }
+};
 
 } // namespace
 
 std::string nodle::codegen::to_cpp(const Program &program) {
-  std::string struct_declarations;
-  std::string prototypes;
-  std::string classes;
-  std::string functions;
-  bool has_main = false;
+  return to_cpp(std::vector<const Program *>{&program});
+}
 
-  // first pass: a type may name a class declared later in the file
-  ClassNames class_names;
-  for (const auto &decl : program.decls) {
-    if (auto *cls = dynamic_cast<const ClassDecl *>(decl.get())) {
-      class_names.insert(cls->name);
-    }
-  }
-
-  for (const auto &decl : program.decls) {
-    if (auto *cls = dynamic_cast<const ClassDecl *>(decl.get())) {
-      struct_declarations += "struct " + cls->name + ";\n";
-      classes += "\n" + translate_class(*cls, class_names);
-    } else if (auto *fn = dynamic_cast<const FunctionDecl *>(decl.get())) {
-      // an override is an alternative definition, checked by its `prove
-      // equivalence`: the original definition is the code
-      if (fn->fn.is_override) {
-        continue;
-      }
-      prototypes += signature(fn->fn, class_names) + ";\n";
-      functions += "\n" + definition(signature(fn->fn, class_names),
-                                     *fn->fn.body, class_names, false);
-      has_main |= fn->fn.name == "main" && fn->fn.params.empty();
-    } else if (dynamic_cast<const GraphDecl *>(decl.get()) != nullptr) {
-      throw CodegenError(decl->source_location,
-                         "graphs are not supported by the C++ backend yet");
-    } else if (!is_erased(*decl)) {
-      throw std::logic_error("unknown declaration kind");
-    }
-  }
-
-  std::string code = "// Generated by the Nodle compiler from " +
-                     program.source_location.file()->path().string() + ".\n\n";
-  code += cpp_prelude();
-  code += "\nnamespace nodle_program {\n";
-  if (!struct_declarations.empty()) {
-    code += "\n" + struct_declarations;
-  }
-  if (!prototypes.empty()) {
-    code += "\n" + prototypes;
-  }
-  code += classes + functions;
-  code += "\n} // namespace nodle_program\n";
-  if (has_main) {
-    code += "\nint main() { return nodle_program::main(); }\n";
-  }
-  return code;
+std::string nodle::codegen::to_cpp(const std::vector<const Program *> &programs,
+                                   const CheckedTypes *types) {
+  return ProgramTranslator(programs, types).translate();
 }

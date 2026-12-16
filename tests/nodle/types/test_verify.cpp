@@ -78,16 +78,17 @@ TEST_F(Verify, AValueOfTheWrongTypeIsAnErrorAtTheValue) {
 }
 
 TEST_F(Verify, ACallToARefinedFunctionNeedsItsPrecondition) {
-  // pred(one()) needs `0 < one()`: no hypothesis proves it, and z3 does not
-  // exist yet.
+  // pred(y) needs `0 < y`, which no hypothesis proves. pred(one()) needs
+  // `0 < 1` once `one` unfolds, which computation proves.
   verify_source("def pred(x: int): int =\n"
                 "  such that (0 < x)\n"
                 "  x - 1\n"
                 "def one(): int = 1\n"
-                "def f(): int = pred(one())");
+                "def f(): int = pred(one())\n"
+                "def g(y: int): int = pred(y)");
 
   EXPECT_EQ(messages(), Messages{"expected (exists (x: int). Lt(0, x)), "
-                                 "could not prove Lt(0, 1)"});
+                                 "could not prove Lt(0, y)"});
 }
 
 TEST_F(Verify, AnEqualityPreconditionIsProvedByUnfolding) {
@@ -178,4 +179,86 @@ TEST_F(Verify, AProgramMayDefineItsOwnPrintln) {
 
   EXPECT_EQ(messages(), Messages{});
   EXPECT_EQ(value_of("two"), "2");
+}
+
+// ---- Invariants of classes ------------------------------------------------
+
+namespace {
+
+// A class with invariants, and a function that needs one of them.
+const char *const kRect = "def side(x: int): int =\n"
+                          "  such that (x >= 0)\n"
+                          "  x\n"
+                          "class Rect(w: int, h: int):\n"
+                          "  such that (w >= 0)\n"
+                          "  such that (h >= 0)\n";
+
+} // namespace
+
+TEST_F(Verify, AMethodKnowsTheInvariantsOfItsObject) {
+  verify_source(std::string(kRect) + "  method def width(): int = side(w)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+}
+
+TEST_F(Verify, AParameterOfAClassBringsItsInvariants) {
+  verify_source(std::string(kRect) + "def height(r: Rect): int = side(r.h)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+}
+
+TEST_F(Verify, AConstructorCallProvesTheInvariants) {
+  verify_source(std::string(kRect) + "def r(): Rect = Rect(4, 6)\n"
+                                     "def a(): int = Rect(4, 6).w\n");
+
+  EXPECT_EQ(messages(), Messages{});
+}
+
+TEST_F(Verify, AConstructorCallUsesTheHypothesesInScope) {
+  verify_source(std::string(kRect) + "def square(s: int): Rect =\n"
+                                     "  such that (s >= 0)\n"
+                                     "  Rect(s, s)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+}
+
+TEST_F(Verify, AConstructorCallFailsOnAnInvariantItCannotProve) {
+  verify_source(std::string(kRect) + "def r(): Rect = Rect(1 - 2, 6)\n");
+
+  EXPECT_EQ(messages(),
+            Messages{"could not prove Le(0, -1), which the call needs"});
+}
+
+// ---- Lemma calls ----------------------------------------------------------
+
+namespace {
+
+const char *const kMulNonneg = "lemma MulNonneg(a: int, b: int):\n"
+                               "  such that (a >= 0)\n"
+                               "  such that (b >= 0)\n"
+                               "  prove (a * b >= 0) with proof use axiom()\n";
+
+} // namespace
+
+TEST_F(Verify, ALemmaCallProvesItsObviousHypotheses) {
+  // `w >= 0` is an invariant of `self`, `f >= 0` the precondition
+  verify_source(std::string(kMulNonneg) +
+                "class Rect(w: int, h: int):\n"
+                "  such that (w >= 0)\n"
+                "  such that (h >= 0)\n"
+                "  method def scaled(f: int): Rect =\n"
+                "    such that (f >= 0)\n"
+                "    Rect(w * f, h * f, MulNonneg(w, f), MulNonneg(h, f))\n");
+
+  EXPECT_EQ(messages(), Messages{});
+}
+
+TEST_F(Verify, ALemmaCallFailsOnAHypothesisThatIsNotObvious) {
+  // nothing says `x >= 0`
+  verify_source(std::string(kMulNonneg) +
+                "def need(x: int, h: x * x >= 0): int = x\n"
+                "def g(x: int): int = need(x, MulNonneg(x, x))\n");
+
+  EXPECT_EQ(messages(),
+            Messages{"could not prove Le(0, x), which the call needs"});
 }

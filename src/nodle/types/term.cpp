@@ -363,6 +363,24 @@ bool nodle::types::mentions(const TmP &term, std::size_t index) {
   return false;
 }
 
+std::vector<TmP> nodle::types::subterms(const TmP &term) {
+  std::vector<TmP> result;
+  std::vector<TmP> pending = {term};
+  while (!pending.empty()) {
+    TmP next = std::move(pending.back());
+    pending.pop_back();
+    if (next == nullptr) {
+      continue;
+    }
+    Children xs = children(*next);
+    for (auto it = xs.rbegin(); it != xs.rend(); ++it) {
+      pending.push_back(it->term);
+    }
+    result.push_back(std::move(next));
+  }
+  return result;
+}
+
 std::string nodle::types::to_string(const TmP &term,
                                     std::vector<std::string> names) {
   return Printer(std::move(names)).print(term);

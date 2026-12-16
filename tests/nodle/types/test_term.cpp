@@ -3,6 +3,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "nodle/io/file.hpp"
 #include "nodle/io/location.hpp"
@@ -135,4 +136,26 @@ TEST(TermFolding, OverflowStaysStuck) {
   EXPECT_EQ(fold(IntOp::Div, min, -1), std::nullopt);
   EXPECT_EQ(fold(IntOp::Mod, min, -1), std::nullopt);
   EXPECT_EQ(fold(IntOp::Add, max, 0), max);
+}
+
+// ==== Subterms ====
+
+TEST(Subterms, EachNodeComesBeforeItsChildren) {
+  // fun (x: int) => f(x)
+  TmP f = make(core::Global{"f"});
+  TmP body = app(f, var(0));
+  TmP term = lam("x", integer(), body);
+
+  std::vector<TmP> all = subterms(term);
+  ASSERT_EQ(all.size(), 5u);
+  EXPECT_EQ(all[0], term);
+  EXPECT_NE(all[1]->as<core::Int>(), nullptr);
+  EXPECT_EQ(all[2], body);
+  EXPECT_EQ(all[3], f);
+  EXPECT_EQ(all[4]->as<core::Var>()->index, 0u);
+}
+
+TEST(Subterms, OfALeafIsTheLeaf) {
+  TmP leaf = lit(3);
+  EXPECT_EQ(subterms(leaf), std::vector<TmP>{leaf});
 }

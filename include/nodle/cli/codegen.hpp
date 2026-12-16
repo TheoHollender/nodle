@@ -3,19 +3,46 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "nodle/cli/check.hpp"
 #include "nodle/cli/runner.hpp"
 #include "nodle/codegen/program.hpp"
 
 namespace nodle::cli {
 
+/**
+ * `-Ec` and `-o`: translates each file to C++. Under `--check`, the C++ is
+ * only emitted in `on_finish`, after the check of all files, and only if it
+ * passed; `check` must then be called before this runner.
+ */
 struct CodegenCLI : public RunnerCLI {
+public:
+  explicit CodegenCLI(std::shared_ptr<const CheckCLI> check = nullptr)
+      : check_(std::move(check)) {}
+
 private:
+  std::shared_ptr<const CheckCLI> check_;
   bool print_cpp_ = false;
   std::optional<std::string> output_path_;
+  // The programs held back until the check has run.
+  std::vector<const nodle::ast::Program *> waiting_;
+
+  bool waits_for_check() const { return check_ && check_->enabled(); }
+
+  void emit(const nodle::ast::Program &program) const {
+    std::string code = translate(program);
+    if (print_cpp_) {
+      std::cout << code;
+    }
+    if (output_path_) {
+      write(*output_path_, code);
+    }
+  }
 
   static std::string translate(const nodle::ast::Program &program) {
     try {
@@ -63,13 +90,19 @@ public:
     if (!print_cpp_ && !output_path_) {
       return true;
     }
-
-    std::string code = translate(program);
-    if (print_cpp_) {
-      std::cout << code;
+    if (waits_for_check()) {
+      waiting_.push_back(&program);
+    } else {
+      emit(program);
     }
-    if (output_path_) {
-      write(*output_path_, code);
+    return true;
+  }
+
+  bool on_finish() override {
+    if (waits_for_check() && check_->passed()) {
+      for (const nodle::ast::Program *program : waiting_) {
+        emit(*program);
+      }
     }
     return true;
   }

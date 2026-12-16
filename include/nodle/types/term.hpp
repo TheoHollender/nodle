@@ -193,6 +193,13 @@ bool same_term(const TmP &a, const TmP &b);
 bool mentions(const TmP &term, std::size_t index);
 
 /**
+ * Every subterm of `term`, `term` itself first, each before its children, in
+ * the order the children are stored. Subterms under a binder keep their
+ * indices, relative to that binder.
+ */
+std::vector<TmP> subterms(const TmP &term);
+
+/**
  * Prints `term`, where `names` are the names of the free variables, innermost
  * last. A variable with no name prints as `#index`.
  */

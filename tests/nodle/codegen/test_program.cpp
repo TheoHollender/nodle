@@ -141,9 +141,10 @@ long long area(Rect r) {
 // ==== Function values ====
 
 TEST(CppProgram, FunctionsTakeAndReturnFunctionValues) {
-  EXPECT_EQ(user_code("def twice(f: int -> int, x: int): int = f(f(x))\n"
-                      "def adder(n: int): int -> int = fun (x: int) => x + n"),
-            R"(long long twice(std::function<long long(long long)> f, long long x);
+  EXPECT_EQ(
+      user_code("def twice(f: int -> int, x: int): int = f(f(x))\n"
+                "def adder(n: int): int -> int = fun (x: int) => x + n"),
+      R"(long long twice(std::function<long long(long long)> f, long long x);
 std::function<long long(long long)> adder(long long n);
 
 long long twice(std::function<long long(long long)> f, long long x) {

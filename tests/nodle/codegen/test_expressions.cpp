@@ -21,22 +21,19 @@ namespace {
 // The C++ translation of the Nodle expression `expr`.
 std::string expression(const std::string &expr) {
   auto program = parser_test::parse_source("def f(): int = " + expr);
-  return cpp_expression(*parser_test::only_function(*program).body,
-                        {"Point"});
+  return cpp_expression(*parser_test::only_function(*program).body, {"Point"});
 }
 
 // The C++ translation of the Nodle type `type`.
 std::string type(const std::string &type) {
   auto program = parser_test::parse_source("def f(): " + type + " = 1");
-  return cpp_type(*parser_test::only_function(*program).return_type,
-                  {"Point"});
+  return cpp_type(*parser_test::only_function(*program).return_type, {"Point"});
 }
 
 // The C++ translation of the Nodle parameters `params`.
 std::string parameters(const std::string &params) {
   auto program = parser_test::parse_source("def f(" + params + "): int = 1");
-  return cpp_parameters(parser_test::only_function(*program).params,
-                        {"Point"});
+  return cpp_parameters(parser_test::only_function(*program).params, {"Point"});
 }
 
 SourceLocation loc() {

@@ -192,7 +192,6 @@ TEST_F(CppTypesOfExpressions, ALambdaWithAnUnknownParameterTypeIsNotCompiled) {
 }
 
 TEST_F(CppTypesOfExpressions, TypesInABodyAreNotCompiled) {
-  EXPECT_THROW(
-      cpp_expression(*Forall::arrow(var("int"), var("int")), classes_),
-      CodegenError);
+  EXPECT_THROW(cpp_expression(*Forall::arrow(var("int"), var("int")), classes_),
+               CodegenError);
 }

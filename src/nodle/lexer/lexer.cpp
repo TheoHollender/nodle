@@ -1,6 +1,10 @@
 
 #include "nodle/lexer/lexer.hpp"
 
+#include <string>
+
+#include "nodle/io/syntax_error.hpp"
+
 using namespace nodle::lexer;
 
 Lexer::Lexer() : rules_(rules::create_all_rules()) {}
@@ -26,10 +30,10 @@ std::pair<Token, bool> Lexer::lex_token(nodle::io::SourceLocation location) {
   }
 
   if (max_length == 0) {
-    // TODO throw a nicely formatted exception
-    //  => column and line
-    throw std::runtime_error("could not lex token at position " +
-                             std::to_string(location.offset()));
+    nodle::io::SourceLocation character(location.file(), location.offset(), 1);
+    throw nodle::io::SyntaxError(character, "unexpected character `" +
+                                                std::string(character.text()) +
+                                                "`");
   }
 
   Token token(best_result.type,

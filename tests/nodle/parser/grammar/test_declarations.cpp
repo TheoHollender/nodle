@@ -12,7 +12,7 @@ using parser_test::show;
 
 namespace {
 
-// The message of the std::runtime_error thrown by the parser for `source` (""
+// The message of the syntax error thrown by the parser for `source` (""
 // if none).
 std::string error_of(const std::string &source) {
   try {
@@ -102,9 +102,9 @@ TEST(ParserFunctionErrors, Malformed) {
 }
 
 TEST(ParserFunctionErrors, TrailingTokens) {
-  EXPECT_EQ(error_of("def f() : Integer = 1 2"), "Some tokens remain.");
-  EXPECT_EQ(error_of("def f() : Integer = 1 )"), "Some tokens remain.");
-  EXPECT_EQ(error_of("def f() : Integer = 1 ;"), "Some tokens remain.");
+  EXPECT_EQ(error_of("def f() : Integer = 1 2"), "unexpected `2`");
+  EXPECT_EQ(error_of("def f() : Integer = 1 )"), "unexpected `)`");
+  EXPECT_EQ(error_of("def f() : Integer = 1 ;"), "unexpected `;`");
 }
 
 // ------------------------------------------------------------------ override
@@ -422,26 +422,26 @@ TEST(ParserProgram, TheWholeStreamIsConsumed) {
 // program-level errors
 
 TEST(ParserProgramErrors, EmptyProgram) {
-  EXPECT_EQ(error_of(""), "Empty program, unhandled.");
-  EXPECT_EQ(error_of("   \n  "), "Empty program, unhandled.");
+  EXPECT_EQ(error_of(""), "empty program");
+  EXPECT_EQ(error_of("   \n  "), "empty program");
 }
 
 TEST(ParserProgramErrors, NoDeclarationAtTheStart) {
-  EXPECT_EQ(error_of("1"), "Error on first token.");
-  EXPECT_EQ(error_of("x"), "Error on first token.");
+  EXPECT_EQ(error_of("1"), "unexpected `1`");
+  EXPECT_EQ(error_of("x"), "unexpected `x`");
   EXPECT_EQ(error_of("val x : Integer = 1"),
-            "Error on first token."); // a member, not a declaration
-  EXPECT_EQ(error_of("such that x"), "Error on first token.");
-  EXPECT_EQ(error_of("prove x with proof ()"), "Error on first token.");
-  EXPECT_EQ(error_of(")"), "Error on first token.");
-  EXPECT_EQ(error_of("="), "Error on first token.");
+            "unexpected `val`"); // a member, not a declaration
+  EXPECT_EQ(error_of("such that x"), "unexpected `such`");
+  EXPECT_EQ(error_of("prove x with proof ()"), "unexpected `prove`");
+  EXPECT_EQ(error_of(")"), "unexpected `)`");
+  EXPECT_EQ(error_of("="), "unexpected `=`");
 }
 
 TEST(ParserProgramErrors, GarbageAfterADeclaration) {
-  EXPECT_EQ(error_of("def f() : Integer = 1 )"), "Some tokens remain.");
-  EXPECT_EQ(error_of("def f() : Integer = 1 x"), "Some tokens remain.");
+  EXPECT_EQ(error_of("def f() : Integer = 1 )"), "unexpected `)`");
+  EXPECT_EQ(error_of("def f() : Integer = 1 x"), "unexpected `x`");
   EXPECT_EQ(error_of("def f() : Integer = 1 val x : Integer = 2"),
-            "Some tokens remain.");
+            "unexpected `val`");
 }
 
 TEST(ParserProgramErrors, BrokenSecondDeclaration) {

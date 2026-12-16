@@ -10,6 +10,7 @@
 
 #include "nodle/io/file.hpp"
 #include "nodle/io/location.hpp"
+#include "nodle/io/syntax_error.hpp"
 #include "nodle/lexer/lexer.hpp"
 #include "nodle/lexer/rules.hpp"
 #include "nodle/lexer/token.hpp"
@@ -59,14 +60,18 @@ LexerRule literal(std::string text, TokenType type) {
   };
 }
 
-void expect_throws_mentioning(const std::string &input,
-                              const std::string &needle) {
+// Expects lexing `input` to fail with `message` at the one character at
+// `offset`.
+void expect_error_at(const std::string &input, std::uint32_t offset,
+                     const std::string &message) {
   try {
     lex(input);
     FAIL() << "expected an exception for: " << input;
-  } catch (const std::runtime_error &e) {
-    EXPECT_NE(std::string(e.what()).find(needle), std::string::npos)
-        << "message was: " << e.what();
+  } catch (const nodle::io::SyntaxError &e) {
+    EXPECT_EQ(e.what(), message);
+    ASSERT_TRUE(e.location.has_value());
+    EXPECT_EQ(e.location->offset(), offset);
+    EXPECT_EQ(e.location->length(), 1u);
   }
 }
 
@@ -323,10 +328,10 @@ TEST(LexerErrors, UnknownCharacterThrows) {
   EXPECT_THROW(lex("$"), std::runtime_error);
 }
 
-TEST(LexerErrors, MessageContainsThePositionOfTheBadCharacter) {
+TEST(LexerErrors, TheErrorPointsAtTheBadCharacter) {
   //            0123456789
-  expect_throws_mentioning("val x = @", "8");
-  expect_throws_mentioning("x$", "1");
+  expect_error_at("val x = @", 8, "unexpected character `@`");
+  expect_error_at("x$", 1, "unexpected character `$`");
 }
 
 TEST(LexerErrors, ErrorAfterValidTokensStillThrows) {

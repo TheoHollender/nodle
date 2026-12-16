@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -146,4 +147,51 @@ TEST(Pipeline, ProgramsOfAllFilesStayAliveUntilFinish) {
   EXPECT_TRUE(run_pipeline(files, Runners{keeper}));
 
   EXPECT_EQ(keeper->function_names, (std::vector<std::string>{"f", "g"}));
+}
+
+TEST(Pipeline, ASyntaxErrorIsReportedAtItsTokenAndStopsBeforeFinish) {
+  Log log;
+  auto runner = std::make_shared<RecordingRunner>("A", log);
+  std::ostringstream err;
+  std::vector<SourceFile::Ptr> sources = {
+      SourceFile::from_string("bad", "def f(): int = 1 )\n"), files[1]};
+
+  EXPECT_FALSE(run_pipeline(sources, Runners{runner}, err));
+
+  // The other file still goes through every stage, so that all the syntax
+  // errors are reported; nothing finishes.
+  EXPECT_EQ(log, (Log{"A lexer bad", "A lexer b", "A parser b"}));
+  EXPECT_EQ(err.str().rfind("error: unexpected `)`\n", 0), 0u) << err.str();
+  EXPECT_NE(err.str().find("bad:1:18"), std::string::npos) << err.str();
+}
+
+TEST(Pipeline, AnUnknownCharacterIsReportedAtIt) {
+  std::ostringstream err;
+
+  EXPECT_FALSE(
+      run_pipeline({SourceFile::from_string("bad", "def f@")}, Runners{}, err));
+
+  EXPECT_EQ(err.str().rfind("error: unexpected character `@`\n", 0), 0u)
+      << err.str();
+  EXPECT_NE(err.str().find("bad:1:6"), std::string::npos) << err.str();
+}
+
+TEST(Pipeline, AMissingEndIsReportedAtTheLastToken) {
+  std::ostringstream err;
+
+  EXPECT_FALSE(run_pipeline({SourceFile::from_string("bad", "def f(): int =")},
+                            Runners{}, err));
+
+  EXPECT_EQ(err.str().rfind("error: unexpected end of file\n", 0), 0u)
+      << err.str();
+  EXPECT_NE(err.str().find("bad:1:14"), std::string::npos) << err.str();
+}
+
+TEST(Pipeline, AnEmptyFileIsReportedWithItsPath) {
+  std::ostringstream err;
+
+  EXPECT_FALSE(
+      run_pipeline({SourceFile::from_string("empty", "\n")}, Runners{}, err));
+
+  EXPECT_EQ(err.str(), "error: empty program\n    -------> empty\n");
 }

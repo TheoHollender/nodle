@@ -1,4 +1,27 @@
 
+// ----- LEMMAS -----
+
+lemma AddZero (x: int, y: int):
+    such that (y == 0)
+
+    prove (x + y == x) with proof
+        use z3()
+
+lemma ZeroAdd (x: int, y: int):
+    such that (x == 0)
+
+    prove (x + y == y) with proof
+        use z3()
+
+lemma EqualityTransitive (x: int, y: int, z: int):
+    such that (x == y)
+    such that (y == z)
+
+    prove (x == z) with proof
+        use z3()
+
+// ----- SUM FUNCTIONS -----
+
 def sum (x: int, y: int): int =
     x + y
 
@@ -6,20 +29,25 @@ override def sum (x: int, y: int): int =
     such that (x == 0)
     y
 prove equivalence
-    use z3()
+    use ZeroAdd(x, y)
 
 override def sum (x: int, y: int): int =
     such that (y == 0)
     x
 prove equivalence
-    use z3()
+    use AddZero(x, y)
 
 override def sum (x: int, y: int): int =
     such that (x == 0)
     such that (y == 0)
-    x + y
+    0
 prove equivalence
-    use z3()
+    use AddZero(x, y);
+    use EqualityTransitive(x + y, x, 0)
+
+
+
+// ----- MAIN -----
 
 def main (): int =
     println((

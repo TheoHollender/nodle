@@ -107,6 +107,7 @@ void PrettyPrinter::visit(const EBool &node) {
 void PrettyPrinter::visit(const Var &node) { out_ << node.name; }
 void PrettyPrinter::visit(const ETuple &node) { print_list(node.values); }
 void PrettyPrinter::visit(const Self &) { out_ << "self"; }
+void PrettyPrinter::visit(const Universe &) { out_ << "Type"; }
 
 void PrettyPrinter::visit(const EBinOp &node) {
   out_ << '(';

@@ -84,9 +84,32 @@ TEST(ParserType, ArrowIsRightAssociative) {
 }
 
 TEST(ParserType, DependentTypes) {
-  EXPECT_EQ(type_of("forall (n: int). Vec(n)"), "(forall (n:int) (call Vec n))");
-  EXPECT_EQ(type_of("forall (A: Type). A -> A"),
-            "(forall (A:Type) (-> A A))");
+  EXPECT_EQ(type_of("forall (n: int). Vec(n)"),
+            "(forall (n:int) (call Vec n))");
+  EXPECT_EQ(type_of("forall (A: Type). A -> A"), "(forall (A:Type) (-> A A))");
+}
+
+TEST(ParserType, TypeKeywordIsTheUniverse) {
+  EXPECT_EQ(type_of("Type"), "Type");
+  EXPECT_EQ(type_of("Type -> Type"), "(-> Type Type)");
+  EXPECT_EQ(type_of("(Type, int)"), "(tuple Type int)");
+
+  // `Type` is a Universe node, not a variable named "Type"
+  auto program = parse_source("def f(A : Type) : A = 1");
+  const auto &f = parser_test::only_function(*program);
+  EXPECT_NE(
+      dynamic_cast<const nodle::ast::Universe *>(f.params.at(0)->type.get()),
+      nullptr);
+  EXPECT_NE(dynamic_cast<const nodle::ast::Var *>(f.return_type.get()),
+            nullptr);
+}
+
+TEST(ParserTypeErrors, TypeKeywordIsNotAnObject) {
+  // only identifiers and `self` take field accesses and calls
+  EXPECT_THROW(type_of("Type.x"), std::runtime_error);
+  EXPECT_THROW(type_of("Type(1)"), std::runtime_error);
+  // `Type` is reserved: it cannot name a parameter
+  EXPECT_THROW(params_of("Type : int"), std::runtime_error);
 }
 
 TEST(ParserTypeErrors, NotATypeAtAll) {

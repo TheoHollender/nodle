@@ -20,6 +20,7 @@ enum TokenType {
   K_INT,   // int type
   K_FLOAT, // float type
   K_BOOL,  // boolean type
+  K_TYPE,  // `Type`, the type of types
 
   K_VAL,
 

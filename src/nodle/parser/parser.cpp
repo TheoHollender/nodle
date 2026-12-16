@@ -212,17 +212,21 @@ auto make_term_rule() {
                 return std::make_unique<Not>(tok.source_location(),
                                              std::move(expr));
               });
-  auto type_keyword =
-      (rules::TokenRule{K_INT} | rules::TokenRule{K_FLOAT} |
-       rules::TokenRule{K_BOOL})
-          .map<ptr<Expression>>([](Token tok) {
-            return std::make_unique<Var>(tok.source_location(),
-                                         std::string(tok.text()));
-          });
+  auto type_keyword = (rules::TokenRule{K_INT} | rules::TokenRule{K_FLOAT} |
+                       rules::TokenRule{K_BOOL})
+                          .map<ptr<Expression>>([](Token tok) {
+                            return std::make_unique<Var>(
+                                tok.source_location(), std::string(tok.text()));
+                          });
+
+  // `Type`, the type of types
+  auto universe = rules::TokenRule{K_TYPE}.map<ptr<Expression>>([](Token tok) {
+    return std::make_unique<Universe>(tok.source_location());
+  });
 
   return int_literal | float_literal | true_literal | false_literal |
-         type_keyword | rules::CallRule<ptr<Expression>, object>("object") |
-         not_literal |
+         type_keyword | universe |
+         rules::CallRule<ptr<Expression>, object>("object") | not_literal |
          rules::CallRule<ptr<Expression>, parenthesized>("parenthesized");
 }
 
@@ -313,9 +317,9 @@ auto make_expr_bool_rule() {
 //   e                       -> e
 //   e follows P(a1, ..., an) -> Follows{e, "P", [a1..an]}
 auto make_expr_follows_rule() {
-  auto follows_tail =
-      rules::TokenRule{K_FOLLOWS} >> rules::TokenRule{I_IDENTIFIER} >>
-      rules::CallRule<ArgumentsList, arguments>{"arguments"};
+  auto follows_tail = rules::TokenRule{K_FOLLOWS} >>
+                      rules::TokenRule{I_IDENTIFIER} >>
+                      rules::CallRule<ArgumentsList, arguments>{"arguments"};
 
   return (rules::CallRule<ptr<Expression>, expr_bool>{"expr_bool"} >>
           ~follows_tail)
@@ -357,8 +361,7 @@ auto make_expr_arrow_rule() {
           return std::move(domain);
         }
 
-        return Forall::arrow(std::move(domain),
-                             std::move(codomain.value()));
+        return Forall::arrow(std::move(domain), std::move(codomain.value()));
       });
 }
 
@@ -385,8 +388,7 @@ auto make_expr_rule() {
 
   // forall (x: A, y: B). body
   auto forall_expr =
-      (rules::TokenRule{K_FORALL} >> binders >> rules::TokenRule{D_DOT} >>
-       body)
+      (rules::TokenRule{K_FORALL} >> binders >> rules::TokenRule{D_DOT} >> body)
           .map<ptr<Expression>>([](auto x) -> ptr<Expression> {
             auto &[kw, lparen, binds, rparen, dot, e] = x;
             return std::make_unique<Forall>(kw.source_location(),
@@ -395,8 +397,7 @@ auto make_expr_rule() {
 
   // exists (x: A, y: B). body
   auto exists_expr =
-      (rules::TokenRule{K_EXISTS} >> binders >> rules::TokenRule{D_DOT} >>
-       body)
+      (rules::TokenRule{K_EXISTS} >> binders >> rules::TokenRule{D_DOT} >> body)
           .map<ptr<Expression>>([](auto x) -> ptr<Expression> {
             auto &[kw, lparen, binds, rparen, dot, e] = x;
             return std::make_unique<Exists>(kw.source_location(),
@@ -461,22 +462,21 @@ auto make_params_rule() {
   //
   //   x: int   -> Param{"x", int}
   //   _: int   -> Param{int}        (is_anonymous())
-  auto basic =
-      (rules::TokenRule{I_IDENTIFIER} >> rules::TokenRule{D_COLON} >>
-       rules::CallRule<ptr<Expression>, expr>{"expr"})
-          .map<ptr<Param>>([](auto x) {
-            auto &[ident, colon, type] = x;
+  auto basic = (rules::TokenRule{I_IDENTIFIER} >> rules::TokenRule{D_COLON} >>
+                rules::CallRule<ptr<Expression>, expr>{"expr"})
+                   .map<ptr<Param>>([](auto x) {
+                     auto &[ident, colon, type] = x;
 
-            if (ident.text() == "_") {
-              auto param = std::make_unique<Param>(std::move(type));
-              param->extend(ident.source_location());
-              return param;
-            }
+                     if (ident.text() == "_") {
+                       auto param = std::make_unique<Param>(std::move(type));
+                       param->extend(ident.source_location());
+                       return param;
+                     }
 
-            return std::make_unique<Param>(ident.source_location(),
-                                           std::string(ident.text()),
-                                           std::move(type));
-          });
+                     return std::make_unique<Param>(ident.source_location(),
+                                                    std::string(ident.text()),
+                                                    std::move(type));
+                   });
 
   auto rest =
       (rules::TokenRule{D_COMMA} >> basic)

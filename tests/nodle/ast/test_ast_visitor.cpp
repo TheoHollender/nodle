@@ -32,6 +32,7 @@ struct RecordingVisitor : public Visitor {
   NODLE_RECORD(Var)
   NODLE_RECORD(ETuple)
   NODLE_RECORD(Self)
+  NODLE_RECORD(Universe)
   NODLE_RECORD(EBinOp)
   NODLE_RECORD(Not)
   NODLE_RECORD(If)
@@ -119,6 +120,7 @@ TEST_F(AstVisitor, EveryNodeDispatchesToItsOwnVisitThroughNode) {
   add(std::make_unique<Var>(loc(), "x"), "Var");
   add(std::make_unique<ETuple>(loc(), vec_ptr<Expression>{}, loc()), "ETuple");
   add(std::make_unique<Self>(loc()), "Self");
+  add(std::make_unique<Universe>(loc()), "Universe");
   add(std::make_unique<EBinOp>(BinOp::Add, expr(), expr()), "EBinOp");
   add(std::make_unique<Not>(loc(), expr()), "Not");
   add(std::make_unique<If>(loc(), expr(), expr(), expr()), "If");
@@ -155,7 +157,7 @@ TEST_F(AstVisitor, EveryNodeDispatchesToItsOwnVisitThroughNode) {
 
   add(std::make_unique<Program>(loc()), "Program");
 
-  ASSERT_EQ(cases.size(), 34u);
+  ASSERT_EQ(cases.size(), 35u);
   for (const auto &[node, name] : cases) {
     RecordingVisitor visitor;
     node->accept(visitor);

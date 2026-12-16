@@ -31,6 +31,8 @@ std::ostream &operator<<(std::ostream &os, TokenType tt) {
     return os << "K_FLOAT";
   case K_BOOL:
     return os << "K_BOOL";
+  case K_TYPE:
+    return os << "K_TYPE";
   case K_VAL:
     return os << "K_VAL";
   case K_IF:

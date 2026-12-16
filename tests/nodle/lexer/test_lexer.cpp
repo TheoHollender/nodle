@@ -158,7 +158,8 @@ TEST(LexerLex, DoubleDashIsAnEdgeNotTwoMinus) {
 }
 
 TEST(LexerLex, ArrowsBeatTheirPrefixes) {
-  EXPECT_EQ(types_of(lex("a->b")), (Types{I_IDENTIFIER, D_ARROW, I_IDENTIFIER}));
+  EXPECT_EQ(types_of(lex("a->b")),
+            (Types{I_IDENTIFIER, D_ARROW, I_IDENTIFIER}));
   EXPECT_EQ(types_of(lex("a - >b")),
             (Types{I_IDENTIFIER, O_MINUS, O_GREATER_THAN, I_IDENTIFIER}));
   EXPECT_EQ(types_of(lex("a-->b")),

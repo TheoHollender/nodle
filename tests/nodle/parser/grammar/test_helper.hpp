@@ -86,6 +86,8 @@ inline std::string show(const Expression &e) {
     return x->value ? "true" : "false";
   if (auto *x = dynamic_cast<const Var *>(&e))
     return x->name;
+  if (dynamic_cast<const Universe *>(&e))
+    return "Type";
   if (dynamic_cast<const Self *>(&e))
     return "self";
   if (auto *x = dynamic_cast<const Not *>(&e))
@@ -146,8 +148,7 @@ inline std::string show(const Function &f) {
   std::string out = f.is_override ? "(override-def " : "(def ";
   out += f.name + " " + show(f.params) + " " + show(*f.return_type);
   out += " [" +
-         join(f.conditions, [](const Expression &p) { return show(p); }) +
-         "] ";
+         join(f.conditions, [](const Expression &p) { return show(p); }) + "] ";
   out += show(*f.body);
   if (f.equivalence) {
     out += " equiv " + show(*f.equivalence);
@@ -257,8 +258,8 @@ inline std::string params_of(const std::string &params) {
 inline std::string conditions_of(const std::string &conditions) {
   auto program = parse_source("def f() : Integer = " + conditions + " 1");
   const Function &f = only_function(*program);
-  return "[" +
-         join(f.conditions, [](const Expression &p) { return show(p); }) + "]";
+  return "[" + join(f.conditions, [](const Expression &p) { return show(p); }) +
+         "]";
 }
 
 // `lemma l() : prove 1 with proof <proof>`  ->  the proof

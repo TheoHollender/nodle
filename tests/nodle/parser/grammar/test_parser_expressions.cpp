@@ -504,10 +504,10 @@ TEST(ParserExprExists, SeveralBinders) {
 
 TEST(ParserExprQuantifierErrors, Malformed) {
   expect_syntax_error("forall");
-  expect_syntax_error("forall x: int. x");    // binders need parentheses
-  expect_syntax_error("forall (x: int) x");   // missing `.`
-  expect_syntax_error("forall (x: int).");    // missing body
-  expect_syntax_error("forall (x). x");       // binder needs a type
+  expect_syntax_error("forall x: int. x");     // binders need parentheses
+  expect_syntax_error("forall (x: int) x");    // missing `.`
+  expect_syntax_error("forall (x: int).");     // missing body
+  expect_syntax_error("forall (x). x");        // binder needs a type
   expect_syntax_error("exists (x: int) => x"); // `=>` is for lambdas
   expect_syntax_error("exists (x: int, ). x");
 }

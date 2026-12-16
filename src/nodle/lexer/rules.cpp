@@ -106,6 +106,7 @@ std::vector<LexerRule> nodle::lexer::rules::create_all_rules() {
       create_string_rule("int", K_INT),
       create_string_rule("float", K_FLOAT),
       create_string_rule("bool", K_BOOL),
+      create_string_rule("Type", K_TYPE),
 
       create_string_rule("val", K_VAL),
 

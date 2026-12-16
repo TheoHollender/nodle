@@ -384,6 +384,7 @@ const std::vector<Expected> kKeywords = {
     {"int", K_INT},
     {"float", K_FLOAT},
     {"bool", K_BOOL},
+    {"Type", K_TYPE},
     {"val", K_VAL},
     {"if", K_IF},
     {"then", K_THEN},
@@ -421,10 +422,9 @@ const std::vector<Expected> kOperators = {
 };
 
 const std::vector<Expected> kDelimiters = {
-    {"(", D_LPAREN}, {")", D_RPAREN}, {".", D_DOT},
-    {",", D_COMMA},  {":", D_COLON},  {";", D_SEMICOLON},
-    {"=", D_ASSIGN}, {"--", D_EDGE},  {"|", D_PIPE},
-    {"->", D_ARROW}, {"=>", D_FAT_ARROW},
+    {"(", D_LPAREN}, {")", D_RPAREN},    {".", D_DOT},        {",", D_COMMA},
+    {":", D_COLON},  {";", D_SEMICOLON}, {"=", D_ASSIGN},     {"--", D_EDGE},
+    {"|", D_PIPE},   {"->", D_ARROW},    {"=>", D_FAT_ARROW},
 };
 
 void expect_all_lex_to(const std::vector<LexerRule> &rules,
@@ -493,6 +493,8 @@ TEST(AllRules, IdentifiersThatStartWithAKeyword) {
   EXPECT_MATCH(lex_longest(rules, "true_value"), 10u, I_IDENTIFIER);
   EXPECT_MATCH(lex_longest(rules, "useful"), 6u, I_IDENTIFIER);
   EXPECT_MATCH(lex_longest(rules, "self_"), 5u, I_IDENTIFIER);
+  EXPECT_MATCH(lex_longest(rules, "Types"), 5u, I_IDENTIFIER);
+  EXPECT_MATCH(lex_longest(rules, "type"), 4u, I_IDENTIFIER);
 }
 
 TEST(AllRules, NumberGluedToAnIdentifierMatchesNothing) {

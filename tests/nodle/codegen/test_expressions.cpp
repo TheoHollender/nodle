@@ -21,19 +21,22 @@ namespace {
 // The C++ translation of the Nodle expression `expr`.
 std::string expression(const std::string &expr) {
   auto program = parser_test::parse_source("def f(): int = " + expr);
-  return cpp_expression(*parser_test::only_function(*program).body);
+  return cpp_expression(*parser_test::only_function(*program).body,
+                        {"Point"});
 }
 
 // The C++ translation of the Nodle type `type`.
 std::string type(const std::string &type) {
   auto program = parser_test::parse_source("def f(): " + type + " = 1");
-  return cpp_type(*parser_test::only_function(*program).return_type);
+  return cpp_type(*parser_test::only_function(*program).return_type,
+                  {"Point"});
 }
 
 // The C++ translation of the Nodle parameters `params`.
 std::string parameters(const std::string &params) {
   auto program = parser_test::parse_source("def f(" + params + "): int = 1");
-  return cpp_parameters(parser_test::only_function(*program).params);
+  return cpp_parameters(parser_test::only_function(*program).params,
+                        {"Point"});
 }
 
 SourceLocation loc() {
@@ -64,15 +67,15 @@ TEST(CppTypes, ClassesKeepTheirName) { EXPECT_EQ(type("Point"), "Point"); }
 TEST(CppExpressions, IntegersAreLongLong) {
   EXPECT_EQ(expression("42"), "42LL");
   EXPECT_EQ(expression("0"), "0LL");
-  EXPECT_EQ(cpp_expression(EInteger(loc(), -7)), "-7LL");
+  EXPECT_EQ(cpp_expression(EInteger(loc(), -7), {}), "-7LL");
 }
 
 TEST(CppExpressions, FloatsAlwaysReadAsDoubles) {
   EXPECT_EQ(expression("1.5"), "1.5");
   EXPECT_EQ(expression("2.0"), "2.0");
   EXPECT_EQ(expression("0.1"), "0.1");
-  EXPECT_EQ(cpp_expression(EFloat(loc(), -0.5)), "-0.5");
-  EXPECT_EQ(cpp_expression(EFloat(loc(), 1e20)), "1e+20");
+  EXPECT_EQ(cpp_expression(EFloat(loc(), -0.5), {}), "-0.5");
+  EXPECT_EQ(cpp_expression(EFloat(loc(), 1e20), {}), "1e+20");
 }
 
 TEST(CppExpressions, Booleans) {
@@ -129,4 +132,21 @@ TEST(CppParameters, TypeThenName) {
   EXPECT_EQ(parameters("x: int"), "long long x");
   EXPECT_EQ(parameters("x: int, p: (bool, Point), z: float"),
             "long long x, std::tuple<bool, Point> p, double z");
+}
+
+// ==== Function values ====
+
+TEST(CppExpressions, LambdasBecomeCppLambdas) {
+  EXPECT_EQ(expression("fun (x: int) => x + 1"),
+            "[=](long long x) { return (x + 1LL); }");
+  EXPECT_EQ(expression("fun () => 1"), "[=]() { return 1LL; }");
+  EXPECT_EQ(expression("fun (x: int, y: int) => fun (z: int) => x + z"),
+            "[=](long long x, long long y) { "
+            "return [=](long long z) { return (x + z); }; }");
+}
+
+TEST(CppTypes, ArrowsBecomeStdFunctions) {
+  EXPECT_EQ(type("int -> bool"), "std::function<bool(long long)>");
+  EXPECT_EQ(type("(int -> int) -> Point"),
+            "std::function<Point(std::function<long long(long long)>)>");
 }

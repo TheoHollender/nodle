@@ -138,6 +138,36 @@ long long area(Rect r) {
 )");
 }
 
+// ==== Function values ====
+
+TEST(CppProgram, FunctionsTakeAndReturnFunctionValues) {
+  EXPECT_EQ(user_code("def twice(f: int -> int, x: int): int = f(f(x))\n"
+                      "def adder(n: int): int -> int = fun (x: int) => x + n"),
+            R"(long long twice(std::function<long long(long long)> f, long long x);
+std::function<long long(long long)> adder(long long n);
+
+long long twice(std::function<long long(long long)> f, long long x) {
+  return f(f(x));
+}
+
+std::function<long long(long long)> adder(long long n) {
+  return [=](long long x) { return (x + n); };
+}
+)");
+}
+
+TEST(CppProgram, LambdasInAClassCaptureTheObject) {
+  std::string code = user_code("class Counter(n: int):\n"
+                               "  val inc: int -> int = fun (x: int) => x + n\n"
+                               "  method def add(): int -> int =\n"
+                               "    fun (x: int) => x + self.n");
+
+  EXPECT_TRUE(
+      contains(code, "inc([=, this](long long x) { return (x + n); })"));
+  EXPECT_TRUE(contains(code, "return [=, this](long long x) { "
+                             "return (x + (*this).n); };"));
+}
+
 // ==== Verification ====
 
 TEST(CppProgram, VerificationIsSkipped) {
@@ -204,6 +234,31 @@ TEST(CppProgram, MainIsTheEntryPoint) {
                   .ends_with("} // namespace nodle_program\n" + entry_point));
   EXPECT_FALSE(contains(translation("def f(): int = 1"), entry_point));
   EXPECT_FALSE(contains(translation("def main(x: int): int = x"), entry_point));
+}
+
+// ==== Types without a C++ representation ====
+
+TEST(CppProgram, TypeParametersAreNotCompiled) {
+  EXPECT_THROW(translation("def id(A: Type, x: A): A = x"), CodegenError);
+}
+
+TEST(CppProgram, UnknownTypeNamesAreNotCompiled) {
+  // `Matrix` is not a class of the program
+  EXPECT_THROW(translation("def f(m: Matrix): int = 1"), CodegenError);
+  EXPECT_THROW(translation("def f(): Matrix = 1"), CodegenError);
+  EXPECT_THROW(translation("class C(m: Matrix):\n  val x: int = 1"),
+               CodegenError);
+  EXPECT_THROW(translation("class C():\n  val m: Matrix = 1"), CodegenError);
+  EXPECT_THROW(translation("class C():\n"
+                           "  method def f(m: Matrix): int = 1"),
+               CodegenError);
+}
+
+TEST(CppProgram, DependentTypesAreNotCompiled) {
+  EXPECT_THROW(translation("class Vec(n: int):\n  val size: int = n\n"
+                           "def f(n: int): Vec(n) = Vec(n)"),
+               CodegenError);
+  EXPECT_THROW(translation("def f(x: int, h: x <= 1): int = x"), CodegenError);
 }
 
 TEST(CppProgram, GraphsAreAnErrorAtTheirLocation) {

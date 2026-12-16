@@ -724,6 +724,30 @@ TmP Elaborator::lemma(const ast::LemmaDecl &decl) {
   return params.wrap<core::Pi>(hypotheses.wrap<core::Pi>(goal, loc), loc);
 }
 
+TmP Elaborator::equivalence(const ast::Function &fn) {
+  const io::SourceLocation &loc = fn.source_location;
+  ElabVisitor visitor(globals_, scope_);
+  Binders params(visitor, fn.params);
+  Binders hypotheses(visitor);
+  for (std::size_t i = 0; i < fn.conditions.size(); i++) {
+    hypotheses.add("p" + std::to_string(i + 1),
+                   visitor.type(*fn.conditions[i]));
+  }
+
+  // `f(params)`: parameter i is under the parameters after it and the
+  // hypotheses.
+  std::size_t count = fn.params.size(), skipped = fn.conditions.size();
+  TmP call = make(core::Global{fn.name}, loc);
+  for (std::size_t i = 0; i < count; i++) {
+    call = make(core::App{call, make(core::Var{count - 1 - i + skipped}, loc)},
+                loc);
+  }
+  TmP goal = make(
+      core::Eq{visitor.type(*fn.return_type), call, visitor.term(*fn.body)},
+      loc);
+  return params.wrap<core::Pi>(hypotheses.wrap<core::Pi>(goal, loc), loc);
+}
+
 std::vector<NamedDefinition>
 Elaborator::class_declaration(const ast::ClassDecl &decl) {
   const io::SourceLocation &loc = decl.source_location;

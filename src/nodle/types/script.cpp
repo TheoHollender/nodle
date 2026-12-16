@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -31,19 +32,31 @@ std::size_t precondition_count(const ast::LemmaDecl &lemma) {
       });
 }
 
-// The proof of a lemma, or of a `prove` member of a class. Null if none.
-const ast::Prove *proof_of(const GlobalEntry &entry) {
-  return entry.lemma != nullptr ? prove_clause(*entry.lemma) : entry.proof;
+// A proof script: its `use`s, and where its goal is stated.
+struct Script {
+  const ast::Proof *uses = nullptr;
+  const io::SourceLocation *goal = nullptr;
+};
+
+// The proof of a lemma, of a `prove` member of a class, or of the equivalence
+// of an override. Empty if none.
+std::optional<Script> script_of(const GlobalEntry &entry) {
+  if (entry.overriding != nullptr) {
+    return Script{&*entry.overriding->equivalence,
+                  &entry.overriding->body->source_location};
+  }
+  const ast::Prove *prove =
+      entry.lemma != nullptr ? prove_clause(*entry.lemma) : entry.proof;
+  if (prove == nullptr) {
+    return std::nullopt;
+  }
+  return Script{&prove->proof, &prove->goal->source_location};
 }
 
-// The first `use name(...)` of `prove`, or null if none.
-const ast::Use *find_use(const ast::Prove *prove, const std::string &name) {
-  if (prove == nullptr) {
-    return nullptr;
-  }
-  auto it = std::find_if(prove->proof.begin(), prove->proof.end(),
-                         [&](const auto &use) { return use->name == name; });
-  return it == prove->proof.end() ? nullptr : it->get();
+// Whether `proof` has a `use name(...)`.
+bool uses(const ast::Proof &proof, const std::string &name) {
+  return std::any_of(proof.begin(), proof.end(),
+                     [&](const auto &use) { return use->name == name; });
 }
 
 [[noreturn]] void fail(const io::SourceLocation &location,
@@ -94,12 +107,15 @@ public:
     std::vector<std::pair<std::string, TmP>> binders;
     TmP type = statement;
     goal_ = checker_.eval(ctx_, statement);
-    // A lemma binds its parameters and hypotheses; a `prove` member of a
-    // class binds `self`, then its invariants.
-    std::size_t arity =
-        entry.lemma != nullptr
-            ? entry.lemma->params.size() + precondition_count(*entry.lemma)
-            : 1;
+    // A lemma binds its parameters and hypotheses, and so does an override;
+    // a `prove` member of a class binds `self`, then its invariants.
+    std::size_t arity = 1;
+    if (entry.lemma != nullptr) {
+      arity = entry.lemma->params.size() + precondition_count(*entry.lemma);
+    } else if (entry.overriding != nullptr) {
+      arity =
+          entry.overriding->params.size() + entry.overriding->conditions.size();
+    }
     for (std::size_t i = 0; i < arity; i++) {
       const auto *pi = type->as<core::Pi>();
       const auto *pi_value = goal_->as<val::Pi>();
@@ -113,14 +129,13 @@ public:
       bind_invariants(*owner_);
     }
 
-    const ast::Prove &prove = *proof_of(entry);
-    for (const auto &use : prove.proof) {
+    Script script = *script_of(entry);
+    for (const auto &use : *script.uses) {
       step(*use);
     }
     TmP body = checker_.prove(ctx_, goal_);
     if (body == nullptr) {
-      fail(prove.goal->source_location,
-           "goal not established: " + checker_.show(ctx_, goal_));
+      fail(*script.goal, "goal not established: " + checker_.show(ctx_, goal_));
     }
 
     for (auto it = steps_.rbegin(); it != steps_.rend(); ++it) {
@@ -295,7 +310,7 @@ public:
   std::vector<bool> run() {
     const auto &entries = env_.globals();
     for (std::size_t i = 0; i < entries.size(); i++) {
-      if (proof_of(entries[i]) != nullptr && state_[i] == State::New) {
+      if (script_of(entries[i]) && state_[i] == State::New) {
         visit(i);
       }
     }
@@ -318,8 +333,8 @@ private:
   void visit(std::size_t node) {
     state_[node] = State::OnStack;
     stack_.push_back(node);
-    if (const ast::Prove *prove = proof_of(env_.globals()[node])) {
-      for (const auto &use : prove->proof) {
+    if (auto script = script_of(env_.globals()[node])) {
+      for (const auto &use : *script->uses) {
         const GlobalEntry *used = env_.find(use->name);
         if (used == nullptr || used->lemma == nullptr) {
           continue;
@@ -404,10 +419,10 @@ ProofStats check_proofs(const Environment &env, Globals &globals,
     auto it = globals.find(entry.name);
     // An axiom has no proof. In a lemma, a `use axiom()` that is not the
     // whole proof is reported by the environment.
-    const ast::Prove *proof = proof_of(entry);
-    if (entry.kind != GlobalKind::Lemma || proof == nullptr ||
-        it == globals.end() || circular[i] ||
-        (entry.lemma != nullptr && find_use(proof, "axiom") != nullptr)) {
+    std::optional<Script> script = script_of(entry);
+    if (entry.kind != GlobalKind::Lemma || !script || it == globals.end() ||
+        circular[i] ||
+        (entry.lemma != nullptr && uses(*script->uses, "axiom"))) {
       continue;
     }
     try {

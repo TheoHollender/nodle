@@ -80,6 +80,14 @@ public:
   TmP lemma(const ast::LemmaDecl &decl);
 
   /**
+   * What `override def f(params): R = such that (c1) ... body` must prove:
+   * `Π params. Π (p1: c1) ... f(params) == body`, at type `R`. Its `such that`
+   * clauses are hypotheses, as in a lemma, so they may hold of several
+   * parameters together.
+   */
+  TmP equivalence(const ast::Function &fn);
+
+  /**
    * The globals of a class `C`, in this order: `C` itself, the `Sigma` of its
    * fields (parameters, then `val`s without initializer, then `such that`
    * proofs); the constructor `C.mk`; one projection `C.f` per value field;

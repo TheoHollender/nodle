@@ -342,3 +342,72 @@ TEST_F(Script, ALemmaCanUseTheFieldsOfAClassParameter) {
   EXPECT_EQ(messages(), Messages{});
   EXPECT_NE(globals_["L"].value, nullptr);
 }
+
+// ---- Equivalence proofs of overrides ------------------------------------
+
+// `sum` and an override of it for x == 0, whose equivalence is `proof`.
+std::string sum_override(const std::string &proof) {
+  return "def sum(x: int, y: int): int = x + y\n"
+         "override def sum(x: int, y: int): int =\n"
+         "    such that (x == 0)\n"
+         "    y\n"
+         "prove equivalence\n" +
+         proof;
+}
+
+TEST_F(Script, AnEquivalenceIsProvedUnderTheConditionsOfTheOverride) {
+  check_source(sum_override("    use z3()\n"));
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["sum.override.1"].value, nullptr);
+}
+
+TEST_F(Script, AnEquivalenceUsesLemmas) {
+  // `sum(x, y)` unfolds to `x + y`, which AddZero gives from x == 0.
+  check_source("lemma AddZero(x: int, y: int):\n"
+               "    such that (x == 0)\n"
+               "    prove (x + y == y) with proof\n"
+               "        use z3()\n" +
+               sum_override("    use AddZero(x, y)\n"));
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["sum.override.1"].value, nullptr);
+}
+
+TEST_F(Script, AnEquivalenceThatDoesNotFollowIsAnError) {
+  check_source("lemma ZeroIsNeutral(y: int):\n"
+               "    prove (0 + y == y) with proof\n"
+               "        use z3()\n" +
+               sum_override("    use ZeroIsNeutral(y)\n"));
+
+  ASSERT_EQ(messages().size(), 1u);
+  EXPECT_EQ(messages()[0].rfind("goal not established: Eq(int, ", 0), 0u)
+      << messages()[0];
+  // At the body of the override.
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "y");
+}
+
+TEST_F(Script, AWrongOverrideIsAnError) {
+  check_source("def sum(x: int, y: int): int = x + y\n"
+               "override def sum(x: int, y: int): int =\n"
+               "    such that (x == 0)\n"
+               "    x + 1\n"
+               "prove equivalence\n"
+               "    use z3()\n");
+
+  ASSERT_EQ(messages().size(), 1u);
+  EXPECT_EQ(messages()[0].rfind("z3 could not prove Eq(int, ", 0), 0u)
+      << messages()[0];
+}
+
+TEST_F(Script, TheBodyOfAnOverrideIsChecked) {
+  check_source("def sum(x: int, y: int): int = x + y\n"
+               "override def sum(x: int, y: int): int =\n"
+               "    such that (x == 0)\n"
+               "    true\n"
+               "prove equivalence\n"
+               "    use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{"expected int, got bool"});
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "true");
+}

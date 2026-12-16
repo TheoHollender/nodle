@@ -384,6 +384,175 @@ TEST(ParserExprErrors, MissingExpression) {
                std::runtime_error);
 }
 
+// ------------------------------------------------------------------
+// annotations
+
+TEST(ParserExprAnnotation, Simple) {
+  EXPECT_EQ(expr_of("(x : int)"), "(: x int)");
+  EXPECT_EQ(expr_of("(0 : float)"), "(: 0 float)");
+}
+
+TEST(ParserExprAnnotation, PartsAreFullExpressions) {
+  EXPECT_EQ(expr_of("(a + 1 : int)"), "(: (+ a 1) int)");
+  EXPECT_EQ(expr_of("(f : int -> int)"), "(: f (-> int int))");
+  EXPECT_EQ(expr_of("(p : (int, bool))"), "(: p (tuple int bool))");
+}
+
+TEST(ParserExprAnnotation, AsOperandAndInsideTuples) {
+  EXPECT_EQ(expr_of("(x : int) + 1"), "(+ (: x int) 1)");
+  EXPECT_EQ(expr_of("((x : int), y)"), "(tuple (: x int) y)");
+}
+
+TEST(ParserExprAnnotationErrors, Malformed) {
+  // an annotation is exclusive with a tuple
+  expect_syntax_error("(x : int, y)");
+  expect_syntax_error("(x, y : int)");
+  expect_syntax_error("(x :)");
+  expect_syntax_error("(: int)");
+  expect_syntax_error("(x : int");
+  expect_syntax_error("x : int");
+}
+
+// ------------------------------------------------------------------ arrows
+
+TEST(ParserExprArrow, Simple) { EXPECT_EQ(expr_of("a -> b"), "(-> a b)"); }
+
+TEST(ParserExprArrow, IsRightAssociative) {
+  EXPECT_EQ(expr_of("a -> b -> c"), "(-> a (-> b c))");
+  EXPECT_EQ(expr_of("(a -> b) -> c"), "(-> (-> a b) c)");
+}
+
+TEST(ParserExprArrow, BindsLooserThanEveryBinaryOperator) {
+  EXPECT_EQ(expr_of("a && b -> c || d"), "(-> (&& a b) (|| c d))");
+  EXPECT_EQ(expr_of("x < y -> x + 1 <= y"), "(-> (< x y) (<= (+ x 1) y))");
+}
+
+TEST(ParserExprArrow, IsAForallWithOneAnonymousBinder) {
+  auto program = parser_test::parse_source("def f() : Integer = a -> b");
+  auto *arrow = dynamic_cast<const nodle::ast::Forall *>(
+      parser_test::only_function(*program).body.get());
+  ASSERT_NE(arrow, nullptr);
+  EXPECT_TRUE(arrow->is_arrow());
+}
+
+TEST(ParserExprArrow, CodomainCanBeAPrefixForm) {
+  EXPECT_EQ(expr_of("a -> forall (x: int). b"), "(-> a (forall (x:int) b))");
+  EXPECT_EQ(expr_of("a -> if c then d else e"), "(-> a (if c d e))");
+}
+
+TEST(ParserExprArrowErrors, Malformed) {
+  expect_syntax_error("a ->");
+  expect_syntax_error("-> b");
+  expect_syntax_error("a -> -> b");
+}
+
+// ------------------------------------------------------------------ follows
+
+TEST(ParserExprFollows, AsAnExpression) {
+  EXPECT_EQ(expr_of("x follows p(1)"), "(follows x p 1)");
+  EXPECT_EQ(expr_of("(x follows p()) && y"), "(&& (follows x p) y)");
+}
+
+TEST(ParserExprFollows, BindsLooserThanBooleanOperators) {
+  EXPECT_EQ(expr_of("a && b follows p()"), "(follows (&& a b) p)");
+}
+
+// ------------------------------------------------------------------
+// quantifiers
+
+TEST(ParserExprForall, Simple) {
+  EXPECT_EQ(expr_of("forall (x: int). x == x"), "(forall (x:int) (== x x))");
+}
+
+TEST(ParserExprForall, SeveralBinders) {
+  EXPECT_EQ(expr_of("forall (x: int, y: int). x + y == y + x"),
+            "(forall (x:int y:int) (== (+ x y) (+ y x)))");
+}
+
+TEST(ParserExprForall, BodyExtendsAsFarAsPossible) {
+  EXPECT_EQ(expr_of("forall (x: int). x < y -> x < z"),
+            "(forall (x:int) (-> (< x y) (< x z)))");
+}
+
+TEST(ParserExprForall, Nested) {
+  EXPECT_EQ(expr_of("forall (x: int). exists (y: int). x < y"),
+            "(forall (x:int) (exists (y:int) (< x y)))");
+}
+
+TEST(ParserExprForall, AnonymousBinderIsAnArrow) {
+  EXPECT_EQ(expr_of("forall (_: a). b"), "(-> a b)");
+}
+
+TEST(ParserExprForall, EmptyBinderList) {
+  EXPECT_EQ(expr_of("forall (). x"), "(forall () x)");
+}
+
+TEST(ParserExprForall, AsOperandNeedsParentheses) {
+  EXPECT_EQ(expr_of("(forall (x: int). p(x)) && q"),
+            "(&& (forall (x:int) (call p x)) q)");
+}
+
+TEST(ParserExprExists, Simple) {
+  EXPECT_EQ(expr_of("exists (k: int). n == 2 * k"),
+            "(exists (k:int) (== n (* 2 k)))");
+}
+
+TEST(ParserExprExists, SeveralBinders) {
+  EXPECT_EQ(expr_of("exists (a: int, b: bool). b"),
+            "(exists (a:int b:bool) b)");
+}
+
+TEST(ParserExprQuantifierErrors, Malformed) {
+  expect_syntax_error("forall");
+  expect_syntax_error("forall x: int. x");     // binders need parentheses
+  expect_syntax_error("forall (x: int) x");    // missing `.`
+  expect_syntax_error("forall (x: int).");     // missing body
+  expect_syntax_error("forall (x). x");        // binder needs a type
+  expect_syntax_error("exists (x: int) => x"); // `=>` is for lambdas
+  expect_syntax_error("exists (x: int, ). x");
+}
+
+// ------------------------------------------------------------------ lambdas
+
+TEST(ParserExprLambda, Simple) {
+  EXPECT_EQ(expr_of("fun (x: int) => x + 1"), "(fun (x:int) (+ x 1))");
+}
+
+TEST(ParserExprLambda, SeveralParametersAndNone) {
+  EXPECT_EQ(expr_of("fun (x: int, y: int) => x * y"),
+            "(fun (x:int y:int) (* x y))");
+  EXPECT_EQ(expr_of("fun () => 1"), "(fun () 1)");
+}
+
+TEST(ParserExprLambda, CurriedLambdas) {
+  EXPECT_EQ(expr_of("fun (x: int) => fun (y: int) => x"),
+            "(fun (x:int) (fun (y:int) x))");
+}
+
+TEST(ParserExprLambda, ParameterWithArrowType) {
+  EXPECT_EQ(expr_of("fun (f: int -> int) => f(1)"),
+            "(fun (f:(-> int int)) (call f 1))");
+}
+
+// the body is an expression, so it stops at the `,` of the argument list
+TEST(ParserExprLambda, AsArgument) {
+  EXPECT_EQ(expr_of("map(fun (x: int) => x, l)"),
+            "(call map (fun (x:int) x) l)");
+}
+
+TEST(ParserExprLambda, ParenthesisedAsArgument) {
+  EXPECT_EQ(expr_of("map((fun (x: int) => x), l)"),
+            "(call map (fun (x:int) x) l)");
+}
+
+TEST(ParserExprLambdaErrors, Malformed) {
+  expect_syntax_error("fun");
+  expect_syntax_error("fun x: int => x");
+  expect_syntax_error("fun (x: int) x");
+  expect_syntax_error("fun (x: int) =>");
+  expect_syntax_error("fun (x: int). x"); // `.` is for quantifiers
+}
+
 // ------------------------------------------------------------------ robustness
 
 TEST(ParserExprRobustness, DeeplyNestedParentheses) {

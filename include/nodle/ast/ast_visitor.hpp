@@ -8,6 +8,7 @@ struct EBool;
 struct Var;
 struct ETuple;
 struct Self;
+struct Universe;
 struct EBinOp;
 struct Not;
 struct If;
@@ -56,6 +57,7 @@ struct Visitor {
   virtual void visit(const Var &node) = 0;
   virtual void visit(const ETuple &node) = 0;
   virtual void visit(const Self &node) = 0;
+  virtual void visit(const Universe &node) = 0;
   virtual void visit(const EBinOp &node) = 0;
   virtual void visit(const Not &node) = 0;
   virtual void visit(const If &node) = 0;

@@ -61,6 +61,11 @@ TEST_F(CppTypesOfExpressions, DependentTypesAreNotCompiled) {
 
   EXPECT_THROW(cpp_type(vec), CodegenError);
   EXPECT_THROW(cpp_type(*Forall::arrow(var("int"), var("int"))), CodegenError);
+  EXPECT_THROW(cpp_type(Universe(loc())), CodegenError);
+}
+
+TEST_F(CppTypesOfExpressions, TheUniverseIsNotCompiled) {
+  EXPECT_THROW(cpp_expression(Universe(loc())), CodegenError);
 }
 
 TEST_F(CppTypesOfExpressions, ParametersUseTheirCppType) {

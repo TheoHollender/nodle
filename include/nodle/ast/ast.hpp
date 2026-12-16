@@ -99,6 +99,13 @@ struct Self : public Expression {
   void accept(Visitor &visitor) const override { visitor.visit(*this); }
 };
 
+// The `Type` keyword: the type of types.
+struct Universe : public Expression {
+  using Expression::Expression;
+
+  void accept(Visitor &visitor) const override { visitor.visit(*this); }
+};
+
 enum class BinOp {
   Add,
   Sub,

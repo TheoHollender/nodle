@@ -146,6 +146,7 @@ public:
   void visit(const Forall &node) override { not_compiled(node, "`forall`"); }
   void visit(const Exists &node) override { not_compiled(node, "`exists`"); }
   void visit(const Lambda &node) override { not_compiled(node, "`fun`"); }
+  void visit(const Universe &node) override { not_compiled(node, "`Type`"); }
 
   // ==== Parameters ====
 

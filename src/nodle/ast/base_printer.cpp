@@ -130,6 +130,7 @@ void BaseAstPrinter::visit(const ETuple &node) {
   });
 }
 void BaseAstPrinter::visit(const Self &) { out_ << "Self"; }
+void BaseAstPrinter::visit(const Universe &) { out_ << "Universe"; }
 
 void BaseAstPrinter::visit(const EBinOp &node) {
   print_block("BinOp", [&node, this]() {
@@ -342,13 +343,9 @@ void BaseAstPrinter::visit(const FunctionDecl &node) { visit(node.fn); }
 
 void BaseAstPrinter::visit(const Program &node) {
   print_block("Program", [&node, this]() {
-    bool first = true;
-
     for (auto &decl : node.decls) {
       newline();
       print_child(decl.get());
-
-      first = false;
     }
   });
 }

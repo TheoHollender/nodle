@@ -21,6 +21,7 @@ struct DefaultVisitor : public Visitor {
   void visit(const Var &node) override { visit_other(node); }
   void visit(const ETuple &node) override { visit_other(node); }
   void visit(const Self &node) override { visit_other(node); }
+  void visit(const Universe &node) override { visit_other(node); }
   void visit(const EBinOp &node) override { visit_other(node); }
   void visit(const Not &node) override { visit_other(node); }
   void visit(const If &node) override { visit_other(node); }

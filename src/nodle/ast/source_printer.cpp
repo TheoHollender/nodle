@@ -40,6 +40,7 @@ void SourceAstPrinter::visit(const EBool &) {}
 void SourceAstPrinter::visit(const Var &) {}
 void SourceAstPrinter::visit(const ETuple &node) { print_vecptr(node.values); }
 void SourceAstPrinter::visit(const Self &) {}
+void SourceAstPrinter::visit(const Universe &) {}
 
 void SourceAstPrinter::visit(const EBinOp &node) {
   print(node.lhs.get());

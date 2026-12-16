@@ -33,7 +33,9 @@ std::string checked_cpp(const std::string &source) {
   nodle::types::Environment env;
   nodle::types::Diagnostics diagnostics;
   env.add(programs, diagnostics);
-  nodle::types::Globals globals = nodle::types::verify(env, diagnostics);
+  nodle::types::Dispatch dispatch = nodle::types::overrides_of(env);
+  nodle::types::Globals globals =
+      nodle::types::verify(env, diagnostics, &dispatch);
   nodle::types::check_cycles(env, globals, diagnostics);
   nodle::types::check_proofs(env, globals, diagnostics,
                              nodle::types::Smt::default_rlimit);
@@ -43,7 +45,8 @@ std::string checked_cpp(const std::string &source) {
   }
   EXPECT_FALSE(diagnostics.has_errors()) << report;
 
-  CheckedTypes types = CheckedTypes::of(env, std::move(globals));
+  CheckedTypes types =
+      CheckedTypes::of(env, std::move(globals), std::move(dispatch.choices));
   return to_cpp(programs, &types);
 }
 
@@ -233,9 +236,79 @@ TEST(CppErasure, ProofsProduceNoCode) {
        {"LessOrEqual", "Transitive", "Square", "Neutral", "axiom", "z3"}) {
     EXPECT_FALSE(contains(code, proof)) << proof << " in\n" << code;
   }
-  EXPECT_TRUE(contains(code, "long long sum(long long x, long long y) {\n"
+  EXPECT_TRUE(contains(code, "long long sum_base(long long x, long long y) {\n"
                              "  return (x + y);\n"))
+      << code;
+  EXPECT_TRUE(contains(code, "long long sum_override_1(long long x, "
+                             "long long y) {\n"
+                             "  return y;\n"))
       << code;
   EXPECT_TRUE(contains(code, "Sorted(long long x, long long y, long long z)"))
       << code;
+}
+
+// ==== Overridden functions ====
+
+namespace {
+
+const std::string kSum = "def sum(x: int, y: int): int = x + y\n"
+                         "override def sum(x: int, y: int): int =\n"
+                         "  such that (x == 0)\n"
+                         "  y\n"
+                         "prove equivalence\n"
+                         "  use z3()\n"
+                         "override def sum(x: int, y: int): int =\n"
+                         "  such that (y == 0)\n"
+                         "  x\n"
+                         "prove equivalence\n"
+                         "  use z3()\n";
+
+} // namespace
+
+TEST(CppOverrides, EachImplementationIsAFunction) {
+  std::string code = user_code(kSum);
+  EXPECT_TRUE(contains(code, "long long sum_base(long long x, long long y);\n"
+                             "long long sum_override_1(long long x, "
+                             "long long y);\n"
+                             "long long sum_override_2(long long x, "
+                             "long long y);\n"))
+      << code;
+  EXPECT_TRUE(contains(code, "long long sum_override_2(long long x, "
+                             "long long y) {\n"
+                             "  return x;\n"))
+      << code;
+}
+
+TEST(CppOverrides, ACallUsesTheLastOverrideWhoseConditionsAreObvious) {
+  // sum(0, 0) meets the conditions of both overrides: the last one wins
+  std::string code = user_code(kSum + "def main(): int =\n"
+                                      "  println((sum(1, 2), sum(0, 2), "
+                                      "sum(2, 0), sum(0, 0)))\n");
+  EXPECT_TRUE(contains(code, "return println(std::make_tuple(sum_base(1LL, "
+                             "2LL), sum_override_1(0LL, 2LL), "
+                             "sum_override_2(2LL, 0LL), "
+                             "sum_override_2(0LL, 0LL)));"))
+      << code;
+}
+
+TEST(CppOverrides, ACallUsesTheHypothesesInScope) {
+  std::string code = user_code(kSum + "def first(a: int, b: int): int =\n"
+                                      "  such that (a == 0)\n"
+                                      "  sum(a, b)\n"
+                                      "def any(a: int, b: int): int = "
+                                      "sum(a, b)\n");
+  EXPECT_TRUE(contains(code, "long long first(long long a, long long b) {\n"
+                             "  return sum_override_1(a, b);\n"))
+      << code;
+  EXPECT_TRUE(contains(code, "long long any(long long a, long long b) {\n"
+                             "  return sum_base(a, b);\n"))
+      << code;
+}
+
+TEST(CppOverrides, AFunctionValueIsTheOriginal) {
+  std::string code =
+      user_code(kSum + "def apply(f: int -> int -> int): int = f(1)(2)\n"
+                       "def g(): int = apply(fun (a: int) => fun (b: int) => "
+                       "sum(a, b))\n");
+  EXPECT_TRUE(contains(code, "return sum_base(a, b);")) << code;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "nodle/types/check.hpp"
 #include "nodle/types/diagnostic.hpp"
 #include "nodle/types/environment.hpp"
 #include "nodle/types/eval.hpp"
@@ -18,10 +19,20 @@ namespace nodle::types {
  *    class `C` stays opaque, but `C.mk` and its projections are checked with
  *    `C` unfolded to the `Sigma` of its fields.
  *
+ * With `dispatch`, which `overrides_of(env)` fills, every call of an
+ * overridden function records the implementation it uses.
+ *
  * A failure is an error at the location of the term that fails, else at the
  * declaration. That global then stays opaque, and the others are still
  * checked.
  */
-Globals verify(const Environment &env, Diagnostics &diagnostics);
+Globals verify(const Environment &env, Diagnostics &diagnostics,
+               Dispatch *dispatch = nullptr);
+
+/**
+ * The overrides of the functions of `env`, in order, with no call resolved
+ * yet.
+ */
+Dispatch overrides_of(const Environment &env);
 
 } // namespace nodle::types

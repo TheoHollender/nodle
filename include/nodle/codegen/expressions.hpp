@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "nodle/ast/ast.hpp"
+#include "nodle/io/location.hpp"
 
 namespace nodle::codegen {
 
@@ -16,15 +17,22 @@ namespace nodle::codegen {
 using ClassNames = std::set<std::string>;
 
 /**
- * For each callee, whether each of its parameters is erased: a call drops the
- * arguments of the erased ones. The keys are `f` for a function, `C` for the
- * constructor of class `C`, `C.m` for its method `m`, and `.m` for a method
- * `m` called on an object whose class codegen does not know.
+ * What codegen knows of the globals that expressions call.
  */
-struct ErasedParams {
-  std::map<std::string, std::vector<bool>> callees;
+struct Callees {
+  // For each callee, whether each of its parameters is erased: a call drops
+  // the arguments of the erased ones. The keys are `f` for a function, `C`
+  // for the constructor of class `C`, `C.m` for its method `m`, and `.m` for
+  // a method `m` called on an object whose class codegen does not know.
+  std::map<std::string, std::vector<bool>> erased;
   // The method names under `.m` whose classes erase different parameters.
   std::set<std::string> ambiguous;
+  // The C++ name of each global whose name changes: `f_base` for an
+  // overridden function `f`.
+  std::map<std::string, std::string> names;
+  // The implementation each call of an overridden function calls, by the
+  // location of the call: `f_base` or `f_override_k`.
+  std::map<io::LocationKey, std::string> targets;
 };
 
 /**
@@ -32,8 +40,8 @@ struct ErasedParams {
  */
 struct Scope {
   const ClassNames &classes;
-  // Null when nothing is erased.
-  const ErasedParams *erased = nullptr;
+  // Null when no global is erased or renamed.
+  const Callees *callees = nullptr;
   // The class whose member is translated; empty outside a class.
   std::string class_name;
   // The parameters and fields in scope, which hide the globals of the same

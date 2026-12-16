@@ -26,14 +26,27 @@ Globals with_class_body(const Globals &globals, const GlobalEntry &entry) {
 
 } // namespace
 
-Globals verify(const Environment &env, Diagnostics &diagnostics) {
+Dispatch overrides_of(const Environment &env) {
+  Dispatch dispatch;
+  for (const GlobalEntry &entry : env.globals()) {
+    if (entry.overriding != nullptr) {
+      dispatch.overrides[entry.overriding->name].push_back(
+          {entry.name, entry.overriding->params.size()});
+    }
+  }
+  return dispatch;
+}
+
+Globals verify(const Environment &env, Diagnostics &diagnostics,
+               Dispatch *dispatch) {
   Globals globals;
   add_builtins(globals);
 
   // 1. The types.
   for (const GlobalEntry &entry : env.globals()) {
     try {
-      CheckedGlobal checked = Checker(globals).definition(entry.type, nullptr);
+      CheckedGlobal checked =
+          Checker(globals, {}, dispatch).definition(entry.type, nullptr);
       globals[entry.name] = {checked.type, nullptr, false};
     } catch (const KernelError &err) {
       report(err, entry, diagnostics);
@@ -50,9 +63,11 @@ Globals verify(const Environment &env, Diagnostics &diagnostics) {
       CheckedGlobal checked;
       if (entry.sees_class_body) {
         Globals unfolded = with_class_body(globals, entry);
-        checked = Checker(unfolded).definition(it->second.type, entry.value);
+        checked = Checker(unfolded, {}, dispatch)
+                      .definition(it->second.type, entry.value);
       } else {
-        checked = Checker(globals).definition(it->second.type, entry.value);
+        checked = Checker(globals, {}, dispatch)
+                      .definition(it->second.type, entry.value);
       }
       it->second.value = checked.value;
       it->second.transparent = entry.kind != GlobalKind::Class;

@@ -187,8 +187,25 @@ TEST(CppProgram, LambdasInAClassCaptureTheObject) {
                              "return (x + (*this).n); };"));
 }
 
+// ==== Overridden functions ====
+
+TEST(CppProgram, WithoutTheCheckEveryCallUsesTheOriginal) {
+  std::string code = user_code("def sum(x: int, y: int): int = x + y\n"
+                               "override def sum(x: int, y: int): int =\n"
+                               "  such that (x == 0)\n"
+                               "  y\n"
+                               "prove equivalence ()\n"
+                               "def main(): int = sum(0, 2)\n");
+  EXPECT_TRUE(contains(code, "long long sum_override_1(long long x, "
+                             "long long y) {\n  return y;\n"))
+      << code;
+  EXPECT_TRUE(contains(code, "return sum_base(0LL, 2LL);")) << code;
+}
+
 // ==== Verification ====
 
+// An overridden function has one C++ function per implementation; the method
+// overrides are not compiled yet.
 TEST(CppProgram, VerificationIsSkipped) {
   EXPECT_EQ(user_code("property Small(x: int):\n"
                       "  such that (x < 10)\n"
@@ -211,7 +228,8 @@ TEST(CppProgram, VerificationIsSkipped) {
                       "  prove equivalence ()"),
             R"(struct C;
 
-long long f(long long x);
+long long f_base(long long x);
+long long f_override_1(long long x);
 
 struct C {
   long long x;
@@ -223,8 +241,12 @@ struct C {
   }
 };
 
-long long f(long long x) {
+long long f_base(long long x) {
   return x;
+}
+
+long long f_override_1(long long x) {
+  return 0LL;
 }
 )");
 }

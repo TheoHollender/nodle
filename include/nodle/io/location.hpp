@@ -1,8 +1,10 @@
 
 #pragma once
 #include "nodle/io/file.hpp"
+#include <cstdint>
 #include <memory>
 #include <optional>
+#include <tuple>
 
 namespace nodle::io {
 
@@ -78,5 +80,13 @@ private:
 
   std::shared_ptr<std::optional<int>> ref_debug_string_padding_;
 };
+
+// A location as a key of an ordered map: its file and its span.
+using LocationKey =
+    std::tuple<const SourceFile *, std::uint32_t, std::uint32_t>;
+
+inline LocationKey key_of(const SourceLocation &location) {
+  return {location.file().get(), location.offset(), location.length()};
+}
 
 }; // namespace nodle::io

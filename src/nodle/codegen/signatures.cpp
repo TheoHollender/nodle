@@ -12,18 +12,20 @@ std::vector<bool> Signature::erased() const {
   return result;
 }
 
-CheckedTypes::CheckedTypes(types::Globals globals, ClassNames classes)
-    : globals_(std::move(globals)), classes_(std::move(classes)) {}
+CheckedTypes::CheckedTypes(types::Globals globals, ClassNames classes,
+                           Calls calls)
+    : globals_(std::move(globals)), classes_(std::move(classes)),
+      calls_(std::move(calls)) {}
 
 CheckedTypes CheckedTypes::of(const types::Environment &env,
-                              types::Globals globals) {
+                              types::Globals globals, Calls calls) {
   ClassNames classes;
   for (const types::GlobalEntry &entry : env.globals()) {
     if (entry.kind == types::GlobalKind::Class) {
       classes.insert(entry.name);
     }
   }
-  return CheckedTypes(std::move(globals), std::move(classes));
+  return CheckedTypes(std::move(globals), std::move(classes), std::move(calls));
 }
 
 std::optional<Signature> CheckedTypes::signature(const std::string &name,

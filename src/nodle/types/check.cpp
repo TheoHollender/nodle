@@ -109,8 +109,9 @@ Ctx Ctx::define(std::string name, ValP type, ValP value) const {
   return inner;
 }
 
-Checker::Checker(const Globals &globals, Tactics tactics)
-    : globals_(globals), norm_(globals), tactics_(std::move(tactics)) {}
+Checker::Checker(const Globals &globals, Tactics tactics, Dispatch *dispatch)
+    : globals_(globals), norm_(globals), tactics_(std::move(tactics)),
+      dispatch_(dispatch) {}
 
 ValP Checker::eval(const Ctx &ctx, const TmP &term) {
   return norm_.eval(ctx.env, term);
@@ -425,8 +426,70 @@ Typed Checker::infer_application(const Ctx &ctx, const core::App &node,
                              " has type " + show(ctx, fn.type));
   }
   TmP arg = check(ctx, node.arg, p->domain);
-  return {make(core::App{fn.term, arg}, term->location),
-          norm_.apply(p->codomain, eval(ctx, arg))};
+  Typed result{make(core::App{fn.term, arg}, term->location),
+               norm_.apply(p->codomain, eval(ctx, arg))};
+  if (dispatch_ != nullptr && term->location) {
+    choose(ctx, result.term, *term->location);
+  }
+  return result;
+}
+
+void Checker::choose(const Ctx &ctx, const TmP &call,
+                     const io::SourceLocation &loc) {
+  std::vector<TmP> args;
+  TmP head = call;
+  while (const auto *app = head->as<core::App>()) {
+    args.insert(args.begin(), app->arg);
+    head = app->fn;
+  }
+  const auto *fn = head->as<core::Global>();
+  if (fn == nullptr) {
+    return;
+  }
+  auto it = dispatch_->overrides.find(fn->name);
+  if (it == dispatch_->overrides.end() ||
+      it->second.front().arity != args.size()) {
+    return;
+  }
+  const auto &overrides = it->second;
+  std::size_t chosen = 0;
+  for (std::size_t k = overrides.size(); k > 0; k--) {
+    if (conditions_hold(ctx, overrides[k - 1].lemma, args)) {
+      chosen = k;
+      break;
+    }
+  }
+  dispatch_->choices[io::key_of(loc)] = {fn->name, chosen};
+}
+
+bool Checker::conditions_hold(const Ctx &ctx, const std::string &lemma,
+                              const std::vector<TmP> &args) {
+  auto it = globals_.find(lemma);
+  if (it == globals_.end() || it->second.type == nullptr) {
+    return false;
+  }
+  ValP type = norm_.eval({}, it->second.type);
+  for (const TmP &arg : args) {
+    const auto *p = type->as<val::Pi>();
+    if (p == nullptr) {
+      return false;
+    }
+    type = norm_.apply(p->codomain, eval(ctx, arg));
+  }
+  // Without a tactic: a call only takes an override whose conditions are
+  // obvious.
+  Tactics tactics = std::exchange(tactics_, Tactics{});
+  bool hold = true;
+  while (const auto *p = type->as<val::Pi>()) {
+    TmP proof = prove(ctx, p->domain);
+    if (proof == nullptr) {
+      hold = false;
+      break;
+    }
+    type = norm_.apply(p->codomain, eval(ctx, proof));
+  }
+  tactics_ = std::move(tactics);
+  return hold;
 }
 
 Typed Checker::infer_nat_rec(const Ctx &ctx, const core::NatRec &node,

@@ -143,7 +143,7 @@ public:
     result_ = node.value ? "true" : "false";
   }
 
-  void visit(const Var &node) override { result_ = node.name; }
+  void visit(const Var &node) override { result_ = cpp_name(node); }
   void visit(const Self &) override { result_ = "(*this)"; }
 
   void visit(const ETuple &node) override {
@@ -182,7 +182,7 @@ public:
       }
       list += translate(*node.args[i]);
     }
-    result_ = translate(*node.object) + "(" + list + ")";
+    result_ = callee(node) + "(" + list + ")";
   }
 
   void visit(const Annotation &node) override {
@@ -224,7 +224,7 @@ private:
   // Whether each parameter of the callee `object` is erased; null if none is
   // or the callee is not known.
   const std::vector<bool> *erased_params(const Expression &object) const {
-    if (scope_.erased == nullptr) {
+    if (scope_.callees == nullptr) {
       return nullptr;
     }
     if (const auto *var = dynamic_cast<const Var *>(&object)) {
@@ -243,7 +243,7 @@ private:
           !scope_.class_name.empty()) {
         return find(scope_.class_name + "." + access->field);
       }
-      if (scope_.erased->ambiguous.contains(access->field)) {
+      if (scope_.callees->ambiguous.contains(access->field)) {
         throw CodegenError(access->source_location,
                            "methods named `" + access->field +
                                "` erase different parameters in different "
@@ -256,8 +256,38 @@ private:
   }
 
   const std::vector<bool> *find(const std::string &callee) const {
-    auto it = scope_.erased->callees.find(callee);
-    return it == scope_.erased->callees.end() ? nullptr : &it->second;
+    auto it = scope_.callees->erased.find(callee);
+    return it == scope_.callees->erased.end() ? nullptr : &it->second;
+  }
+
+  // Whether `var` names a global rather than a parameter or a field.
+  bool is_global(const Var &var) const {
+    return scope_.callees != nullptr && !scope_.locals.contains(var.name);
+  }
+
+  // `var`, or the C++ name of the global it names.
+  std::string cpp_name(const Var &var) const {
+    if (is_global(var)) {
+      auto it = scope_.callees->names.find(var.name);
+      if (it != scope_.callees->names.end()) {
+        return it->second;
+      }
+    }
+    return var.name;
+  }
+
+  // The function `call` calls: for an overridden function, the
+  // implementation the checker chose for this call.
+  std::string callee(const Call &call) {
+    const auto *var = dynamic_cast<const Var *>(call.object.get());
+    if (var != nullptr && is_global(*var)) {
+      auto it =
+          scope_.callees->targets.find(nodle::io::key_of(call.source_location));
+      if (it != scope_.callees->targets.end()) {
+        return it->second;
+      }
+    }
+    return translate(*call.object);
   }
 
   [[noreturn]] static void not_compiled(const Node &node,

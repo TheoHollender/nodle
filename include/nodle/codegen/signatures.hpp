@@ -1,12 +1,15 @@
 #pragma once
 
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "nodle/codegen/expressions.hpp"
 #include "nodle/codegen/repr.hpp"
+#include "nodle/io/location.hpp"
+#include "nodle/types/check.hpp"
 #include "nodle/types/environment.hpp"
 #include "nodle/types/eval.hpp"
 
@@ -30,12 +33,16 @@ struct Signature {
  */
 class CheckedTypes {
 public:
-  CheckedTypes(types::Globals globals, ClassNames classes);
+  using Calls = std::map<io::LocationKey, types::Dispatch::Choice>;
+
+  CheckedTypes(types::Globals globals, ClassNames classes, Calls calls = {});
 
   /**
-   * The checked globals of `env`, with the classes it declares.
+   * The checked globals of `env`, with the classes it declares, and the
+   * implementation each call of an overridden function uses.
    */
-  static CheckedTypes of(const types::Environment &env, types::Globals globals);
+  static CheckedTypes of(const types::Environment &env, types::Globals globals,
+                         Calls calls = {});
 
   /**
    * The signature of global `name` with `arity` parameters: the domains of
@@ -47,9 +54,16 @@ public:
 
   const ClassNames &classes() const { return classes_; }
 
+  /**
+   * The implementation each call of an overridden function uses, by the
+   * location of the call.
+   */
+  const Calls &calls() const { return calls_; }
+
 private:
   types::Globals globals_;
   ClassNames classes_;
+  Calls calls_;
 };
 
 } // namespace nodle::codegen

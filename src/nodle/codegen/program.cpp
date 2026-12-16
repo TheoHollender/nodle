@@ -1,5 +1,6 @@
 #include "nodle/codegen/program.hpp"
 
+#include <map>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -83,6 +84,12 @@ std::size_t constructor_arity(const ClassDecl &cls) {
   return arity;
 }
 
+// The C++ name of implementation `k` of the overridden function `name`: the
+// original definition for 0, else the k-th override.
+std::string implementation_name(const std::string &name, std::size_t k) {
+  return k == 0 ? name + "_base" : name + "_override_" + std::to_string(k);
+}
+
 class ProgramTranslator {
 public:
   ProgramTranslator(const std::vector<const Program *> &programs,
@@ -96,8 +103,13 @@ public:
         }
       }
     }
+    collect_overridden();
     if (types_ != nullptr) {
       collect_erased_params();
+      for (const auto &[site, choice] : types_->calls()) {
+        callees_.targets[site] =
+            implementation_name(choice.function, choice.implementation);
+      }
     }
   }
 
@@ -107,6 +119,8 @@ public:
     std::string classes;
     std::string functions;
     bool has_main = false;
+    // The number of overrides of each function so far.
+    std::map<std::string, std::size_t> overrides;
 
     for (const Program *program : programs_) {
       for (const auto &decl : program->decls) {
@@ -115,19 +129,24 @@ public:
           classes += "\n" + translate_class(*cls);
         } else if (const auto *fn =
                        dynamic_cast<const FunctionDecl *>(decl.get())) {
-          // an override is an alternative definition, checked by its `prove
-          // equivalence`: the original definition is the code
+          // An overridden function `f` has one C++ function per
+          // implementation: `f_base`, then `f_override_k` for its k-th
+          // override, which `prove equivalence` checks against `f`.
+          std::string name = fn->fn.name;
           if (fn->fn.is_override) {
-            continue;
+            name = implementation_name(name, ++overrides[name]);
+          } else if (auto it = callees_.names.find(name);
+                     it != callees_.names.end()) {
+            name = it->second;
           }
-          std::optional<std::string> head =
-              signature(fn->fn, checked(fn->fn.name, fn->fn.params.size()));
+          std::optional<std::string> head = signature(
+              fn->fn, checked(fn->fn.name, fn->fn.params.size()), 0, name);
           if (!head) {
             continue;
           }
           prototypes += *head + ";\n";
           functions += "\n" + definition(*head, fn->fn, "", {});
-          has_main |= fn->fn.name == "main" && fn->fn.params.empty();
+          has_main |= name == "main" && fn->fn.params.empty();
         } else if (dynamic_cast<const GraphDecl *>(decl.get()) != nullptr) {
           throw CodegenError(decl->source_location,
                              "graphs are not supported by the C++ backend yet");
@@ -163,7 +182,7 @@ private:
   const std::vector<const Program *> &programs_;
   const CheckedTypes *types_;
   ClassNames classes_;
-  ErasedParams erased_;
+  Callees callees_;
 
   // The checked signature of global `name`, if the check ran and covered it.
   std::optional<Signature> checked(const std::string &name,
@@ -172,6 +191,18 @@ private:
       return std::nullopt;
     }
     return types_->signature(name, arity);
+  }
+
+  // An overridden function `f` is `f_base` in C++.
+  void collect_overridden() {
+    for (const Program *program : programs_) {
+      for (const auto &decl : program->decls) {
+        const auto *fn = dynamic_cast<const FunctionDecl *>(decl.get());
+        if (fn != nullptr && fn->fn.is_override) {
+          callees_.names[fn->fn.name] = implementation_name(fn->fn.name, 0);
+        }
+      }
+    }
   }
 
   // The parameters each callee erases.
@@ -183,12 +214,12 @@ private:
             continue;
           }
           if (auto sig = checked(fn->fn.name, fn->fn.params.size())) {
-            erased_.callees[fn->fn.name] = sig->erased();
+            callees_.erased[fn->fn.name] = sig->erased();
           }
         } else if (const auto *cls =
                        dynamic_cast<const ClassDecl *>(decl.get())) {
           if (auto sig = checked(cls->name + ".mk", constructor_arity(*cls))) {
-            erased_.callees[cls->name] = sig->erased();
+            callees_.erased[cls->name] = sig->erased();
           }
           for (const auto &member : cls->members) {
             const auto *method = dynamic_cast<const Method *>(member.get());
@@ -211,11 +242,11 @@ private:
     // the first parameter is `self`
     std::vector<bool> erased = sig->erased();
     erased.erase(erased.begin());
-    erased_.callees[cls + "." + fn.name] = erased;
+    callees_.erased[cls + "." + fn.name] = erased;
 
-    auto [it, added] = erased_.callees.emplace("." + fn.name, erased);
+    auto [it, added] = callees_.erased.emplace("." + fn.name, erased);
     if (!added && it->second != erased) {
-      erased_.ambiguous.insert(fn.name);
+      callees_.ambiguous.insert(fn.name);
     }
   }
 
@@ -233,10 +264,11 @@ private:
 
   // `R f(A a, B b)`, without the erased parameters; empty if the result is
   // erased. The parameters of `sig` start at `offset`: a method takes `self`
-  // first.
+  // first. `name` replaces the name of `fn` if it is not empty.
   std::optional<std::string> signature(const Function &fn,
                                        const std::optional<Signature> &sig,
-                                       std::size_t offset = 0) const {
+                                       std::size_t offset = 0,
+                                       const std::string &name = "") const {
     if (sig && sig->result.erased()) {
       return std::nullopt;
     }
@@ -250,13 +282,12 @@ private:
       params.push_back(type_text(*param.type, checked) + " " + param.name);
     }
     return type_text(*fn.return_type, sig ? &sig->result : nullptr) + " " +
-           fn.name + "(" + join(params, ", ") + ")";
+           (name.empty() ? fn.name : name) + "(" + join(params, ", ") + ")";
   }
 
   Scope scope(const std::string &class_name,
               std::set<std::string> locals) const {
-    return Scope{classes_, types_ != nullptr ? &erased_ : nullptr, class_name,
-                 std::move(locals)};
+    return Scope{classes_, &callees_, class_name, std::move(locals)};
   }
 
   // `head` and the body of `fn`. `members` are the fields of its class.

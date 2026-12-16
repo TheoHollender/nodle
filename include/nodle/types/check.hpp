@@ -2,8 +2,10 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -55,6 +57,34 @@ struct CheckedGlobal {
  */
 void add_builtins(Globals &globals);
 
+/**
+ * The overrides of the functions, and the implementation each call uses.
+ *
+ * At a call `f(args)` with all its parameters, the checker tries the overrides
+ * of `f` from the last to the first, and the call uses the first whose
+ * conditions it proves without a tactic: from the hypotheses in scope, by
+ * `Refl`, or by computing a comparison of literals. The call stays `f(args)`
+ * in the kernel, which is sound since `f.override.k` proves that it equals
+ * the override there; only the generated code calls the override.
+ */
+struct Dispatch {
+  struct Override {
+    // `f.override.k`: `Π params. Π (p1: c1) ... (pm: cm). f(params) == body`.
+    std::string lemma;
+    std::size_t arity;
+  };
+  // For each overridden function, its overrides in order.
+  std::unordered_map<std::string, std::vector<Override>> overrides;
+
+  struct Choice {
+    std::string function;
+    // 0 for the original definition, k for `f.override.k`.
+    std::size_t implementation;
+  };
+  // The calls of overridden functions, by the location of the call.
+  std::map<io::LocationKey, Choice> choices;
+};
+
 // The parts of the checker that come from later steps.
 struct Tactics {
   // Proves `goal` when no hypothesis does, such as `arith`. Null on failure.
@@ -74,7 +104,12 @@ struct Tactics {
  */
 class Checker {
 public:
-  explicit Checker(const Globals &globals, Tactics tactics = {});
+  /**
+   * With `dispatch`, the calls of overridden functions are resolved and
+   * recorded in it (see `Dispatch`).
+   */
+  explicit Checker(const Globals &globals, Tactics tactics = {},
+                   Dispatch *dispatch = nullptr);
 
   Typed infer(const Ctx &ctx, const TmP &term);
   TmP check(const Ctx &ctx, const TmP &term, const ValP &type);
@@ -102,6 +137,7 @@ private:
   const Globals &globals_;
   Normalizer norm_;
   Tactics tactics_;
+  Dispatch *dispatch_;
 
   bool conv(const Ctx &ctx, const ValP &a, const ValP &b);
   ValP global_type(const std::string &name,
@@ -123,6 +159,12 @@ private:
   Typed infer_lambda(const Ctx &ctx, const core::Lam &node, const TmP &term);
   Typed infer_application(const Ctx &ctx, const core::App &node,
                           const TmP &term);
+  // Records the implementation of `call` if it calls an overridden function
+  // with all its parameters.
+  void choose(const Ctx &ctx, const TmP &call, const io::SourceLocation &loc);
+  // Whether the conditions of the override `lemma` hold for `args`.
+  bool conditions_hold(const Ctx &ctx, const std::string &lemma,
+                       const std::vector<TmP> &args);
   Typed infer_nat_rec(const Ctx &ctx, const core::NatRec &node,
                       const TmP &term);
   Typed infer_j(const Ctx &ctx, const core::J &node, const TmP &term);

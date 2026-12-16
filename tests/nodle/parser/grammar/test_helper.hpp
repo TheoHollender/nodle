@@ -21,9 +21,9 @@ namespace parser_test {
 
 using namespace nodle::ast;
 
+// Types and propositions are expressions: they all go through this overload.
 inline std::string show(const Expression &e);
-inline std::string show(const Type &t);
-inline std::string show(const Proposition &p);
+inline std::string show(const Params &params);
 inline std::string show(const Function &f);
 
 template <typename Range, typename F>
@@ -105,34 +105,25 @@ inline std::string show(const Expression &e) {
   if (auto *x = dynamic_cast<const If *>(&e))
     return list("if", show(*x->cond) + " " + show(*x->then_branch) + " " +
                           show(*x->else_branch));
-  return "<unknown expression>";
-}
-
-inline std::string show(const Type &t) {
-  if (dynamic_cast<const TInteger *>(&t))
-    return "Integer";
-  if (dynamic_cast<const TFloat *>(&t))
-    return "Float";
-  if (dynamic_cast<const TBoolean *>(&t))
-    return "Boolean";
-  if (auto *x = dynamic_cast<const TNamed *>(&t))
-    return x->name;
-  if (auto *x = dynamic_cast<const TTuple *>(&t))
-    return list("tuple",
-                join(x->values, [](const Type &y) { return show(y); }));
-  return "<unknown type>";
-}
-
-inline std::string show(const Proposition &p) {
-  if (auto *x = dynamic_cast<const PExp *>(&p))
-    return show(*x->exp);
-  if (auto *x = dynamic_cast<const PFollows *>(&p)) {
+  if (auto *x = dynamic_cast<const Follows *>(&e)) {
     std::string args =
         join(x->args, [](const Expression &y) { return show(y); });
     return list("follows", show(*x->e0) + " " + x->property +
                                (args.empty() ? "" : " " + args));
   }
-  return "<unknown proposition>";
+  // `A -> B` is a Forall with one anonymous binder
+  if (auto *x = dynamic_cast<const Forall *>(&e)) {
+    if (x->is_arrow())
+      return list("->", show(*x->binders.front()->type) + " " + show(*x->body));
+    return list("forall", show(x->binders) + " " + show(*x->body));
+  }
+  if (auto *x = dynamic_cast<const Exists *>(&e))
+    return list("exists", show(x->binders) + " " + show(*x->body));
+  if (auto *x = dynamic_cast<const Lambda *>(&e))
+    return list("fun", show(x->params) + " " + show(*x->body));
+  if (auto *x = dynamic_cast<const Annotation *>(&e))
+    return list(":", show(*x->exp) + " " + show(*x->type));
+  return "<unknown expression>";
 }
 
 inline std::string show(const Use &u) {
@@ -145,7 +136,9 @@ inline std::string show(const Proof &proof) {
 inline std::string show(const Params &params) {
   return "(" +
          join(params,
-              [](const Param &p) { return p.name + ":" + show(*p.type); }) +
+              [](const Param &p) {
+                return (p.is_anonymous() ? "_" : p.name) + ":" + show(*p.type);
+              }) +
          ")";
 }
 
@@ -153,7 +146,7 @@ inline std::string show(const Function &f) {
   std::string out = f.is_override ? "(override-def " : "(def ";
   out += f.name + " " + show(f.params) + " " + show(*f.return_type);
   out += " [" +
-         join(f.conditions, [](const Proposition &p) { return show(p); }) +
+         join(f.conditions, [](const Expression &p) { return show(p); }) +
          "] ";
   out += show(*f.body);
   if (f.equivalence) {
@@ -265,7 +258,7 @@ inline std::string conditions_of(const std::string &conditions) {
   auto program = parse_source("def f() : Integer = " + conditions + " 1");
   const Function &f = only_function(*program);
   return "[" +
-         join(f.conditions, [](const Proposition &p) { return show(p); }) + "]";
+         join(f.conditions, [](const Expression &p) { return show(p); }) + "]";
 }
 
 // `lemma l() : prove 1 with proof <proof>`  ->  the proof

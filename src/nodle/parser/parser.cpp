@@ -17,16 +17,17 @@ using ArgumentsList = std::tuple<Token, vec_ptr<Expression>, Token>;
 
 result<Expression> object(ParserContextPtr ptr);
 rules::ParseResult<ArgumentsList> arguments(ParserContextPtr ptr);
-rules::ParseResult<ArgumentsList> nonempty_arguments(ParserContextPtr ptr);
+result<Expression> parenthesized(ParserContextPtr ptr);
 result<Expression> term(ParserContextPtr ptr);
 result<Expression> expr_times(ParserContextPtr ptr);
 result<Expression> expr_addition(ParserContextPtr ptr);
 result<Expression> expr_comparison(ParserContextPtr ptr);
 result<Expression> expr_bool(ParserContextPtr ptr);
+result<Expression> expr_follows(ParserContextPtr ptr);
+result<Expression> expr_arrow(ParserContextPtr ptr);
 result<Expression> expr(ParserContextPtr ptr);
 
 result<Type> type(ParserContextPtr ptr);
-result<Proposition> proposition(ParserContextPtr ptr);
 rules::ParseResult<Proof> proof(ParserContextPtr ptr);
 
 rules::ParseResult<Params> params(ParserContextPtr ptr);
@@ -76,11 +77,6 @@ auto make_arguments_list_rule() {
             return std::make_tuple(lparen, vec_ptr<Expression>(), rparen);
           });
 }
-auto make_nonempty_arguments_list_rule() {
-  auto all_args = make_interior_arguments_list_rule();
-
-  return (rules::TokenRule{D_LPAREN} >> all_args >> rules::TokenRule{D_RPAREN});
-}
 
 auto make_object_rule() {
   auto first =
@@ -129,6 +125,64 @@ auto make_object_rule() {
           });
 }
 
+// '(' expr ( ':' expr  |  (',' expr)* ) ')'
+//
+//   (e)          -> e            (location extended to the parens)
+//   (e1, e2, e3) -> ETuple{e1, e2, e3}   (flat, any length >= 2)
+//   (e : T)      -> Annotation{e, T}
+auto make_parenthesized_rule() {
+  auto element = rules::CallRule<ptr<Expression>, expr>("expr");
+
+  // ':' T   (one type, then the ')' must follow)
+  auto annotation_type =
+      (rules::TokenRule{D_COLON} >> element)
+          .map<ptr<Type>>([](std::tuple<Token, ptr<Expression>> x) {
+            return std::move(std::get<1>(x));
+          });
+
+  // (',' e)*   -- a loop, NOT recursion: collects e2, e3, ... flat
+  auto more_elements =
+      (rules::TokenRule{D_COMMA} >> element)
+          .map<ptr<Expression>>([](std::tuple<Token, ptr<Expression>> x) {
+            return std::move(std::get<1>(x));
+          })
+          .many();
+
+  // index 0: annotation type, index 1: the other tuple elements
+  using Tail = std::variant<ptr<Type>, vec_ptr<Expression>>;
+
+  return (rules::TokenRule{D_LPAREN} >> element >>
+          (annotation_type | more_elements) >> rules::TokenRule{D_RPAREN})
+      .map<ptr<Expression>>(
+          [](std::tuple<Token, ptr<Expression>, Tail, Token> x)
+              -> ptr<Expression> {
+            auto &[lparen, first, tail, rparen] = x;
+
+            if (tail.index() == 0) { // (e : T)
+              return std::make_unique<Annotation>(
+                  lparen.source_location(), std::move(first),
+                  std::move(std::get<0>(tail)), rparen.source_location());
+            }
+
+            auto &others = std::get<1>(tail);
+            if (others.empty()) { // (e)
+              first->extend(lparen.source_location());
+              first->extend(rparen.source_location());
+              return std::move(first);
+            }
+
+            // (e1, e2, ..., en)
+            vec_ptr<Expression> values;
+            values.push_back(std::move(first));
+            for (auto &value : others) {
+              values.push_back(std::move(value));
+            }
+            return std::make_unique<ETuple>(lparen.source_location(),
+                                            std::move(values),
+                                            rparen.source_location());
+          });
+}
+
 auto make_term_rule() {
   auto int_literal =
       rules::TokenRule{L_INT}.map<std::unique_ptr<Expression>>([](Token tok) {
@@ -158,32 +212,18 @@ auto make_term_rule() {
                 return std::make_unique<Not>(tok.source_location(),
                                              std::move(expr));
               });
-  auto tuple_or_subexpr =
-      rules::CallRule<ArgumentsList, nonempty_arguments>{"nonempty_arguments"}
-          .map<ptr<Expression>>([](ArgumentsList x) -> ptr<Expression> {
-            Token lparen = std::get<0>(x);
-            Token rparen = std::get<2>(x);
-
-            auto &list = std::get<1>(x);
-
-            if (list.size() == 1) {
-              // subexpression
-              ptr<Expression> expr = std::move(list[0]);
-
-              expr->extend(lparen.source_location());
-              expr->extend(rparen.source_location());
-
-              return expr;
-            }
-
-            return std::make_unique<ETuple>(lparen.source_location(),
-                                            std::move(list),
-                                            rparen.source_location());
+  auto type_keyword =
+      (rules::TokenRule{K_INT} | rules::TokenRule{K_FLOAT} |
+       rules::TokenRule{K_BOOL})
+          .map<ptr<Expression>>([](Token tok) {
+            return std::make_unique<Var>(tok.source_location(),
+                                         std::string(tok.text()));
           });
 
   return int_literal | float_literal | true_literal | false_literal |
-         rules::CallRule<ptr<Expression>, object>("object") | not_literal |
-         tuple_or_subexpr;
+         type_keyword | rules::CallRule<ptr<Expression>, object>("object") |
+         not_literal |
+         rules::CallRule<ptr<Expression>, parenthesized>("parenthesized");
 }
 
 BinOp binop_of_token(Token &tok) {
@@ -268,6 +308,60 @@ auto make_expr_bool_rule() {
                                              "expr_comparison");
 }
 
+// expr_bool ( 'follows' IDENT arguments )?
+//
+//   e                       -> e
+//   e follows P(a1, ..., an) -> Follows{e, "P", [a1..an]}
+auto make_expr_follows_rule() {
+  auto follows_tail =
+      rules::TokenRule{K_FOLLOWS} >> rules::TokenRule{I_IDENTIFIER} >>
+      rules::CallRule<ArgumentsList, arguments>{"arguments"};
+
+  return (rules::CallRule<ptr<Expression>, expr_bool>{"expr_bool"} >>
+          ~follows_tail)
+      .map<ptr<Expression>>([](auto x) -> ptr<Expression> {
+        auto &[lhs, tail] = x;
+
+        if (!tail.has_value()) {
+          return std::move(lhs);
+        }
+
+        // `arguments` is (lparen, args, rparen), flattened by `>>`
+        auto &[follows, property, lparen, args, rparen] = tail.value();
+
+        return std::make_unique<Follows>(
+            std::move(lhs), std::string(property.text()), std::move(args),
+            rparen.source_location());
+      });
+}
+
+// expr_follows ( '->' expr )?          (right associative)
+//
+//   A             -> A
+//   A -> B        -> Forall{[_: A], B}        (Forall::arrow)
+//   A -> B -> C   -> Forall{[_: A], Forall{[_: B], C}}
+auto make_expr_arrow_rule() {
+  auto codomain =
+      (rules::TokenRule{D_ARROW} >>
+       rules::CallRule<ptr<Expression>, expr>{"expr"})
+          .map<ptr<Expression>>([](std::tuple<Token, ptr<Expression>> x) {
+            return std::move(std::get<1>(x));
+          });
+
+  return (rules::CallRule<ptr<Expression>, expr_follows>{"expr_follows"} >>
+          ~codomain)
+      .map<ptr<Expression>>([](auto x) -> ptr<Expression> {
+        auto &[domain, codomain] = x;
+
+        if (!codomain.has_value()) {
+          return std::move(domain);
+        }
+
+        return Forall::arrow(std::move(domain),
+                             std::move(codomain.value()));
+      });
+}
+
 auto make_expr_rule() {
   auto iff_expr =
       (rules::TokenRule{K_IF} >>
@@ -283,82 +377,50 @@ auto make_expr_rule() {
                                         std::move(std::get<5>(iff_data)));
           });
 
-  return iff_expr | rules::CallRule<ptr<Expression>, expr_bool>{"expr_bool"};
+  // '(' params ')'  -- flattened into (lparen, params, rparen) by `>>`
+  auto binders = rules::TokenRule{D_LPAREN} >>
+                 rules::CallRule<Params, params>{"params"} >>
+                 rules::TokenRule{D_RPAREN};
+  auto body = rules::CallRule<ptr<Expression>, expr>{"expr"};
+
+  // forall (x: A, y: B). body
+  auto forall_expr =
+      (rules::TokenRule{K_FORALL} >> binders >> rules::TokenRule{D_DOT} >>
+       body)
+          .map<ptr<Expression>>([](auto x) -> ptr<Expression> {
+            auto &[kw, lparen, binds, rparen, dot, e] = x;
+            return std::make_unique<Forall>(kw.source_location(),
+                                            std::move(binds), std::move(e));
+          });
+
+  // exists (x: A, y: B). body
+  auto exists_expr =
+      (rules::TokenRule{K_EXISTS} >> binders >> rules::TokenRule{D_DOT} >>
+       body)
+          .map<ptr<Expression>>([](auto x) -> ptr<Expression> {
+            auto &[kw, lparen, binds, rparen, dot, e] = x;
+            return std::make_unique<Exists>(kw.source_location(),
+                                            std::move(binds), std::move(e));
+          });
+
+  // fun (x: A, y: B) => body
+  auto lambda_expr =
+      (rules::TokenRule{K_FUN} >> binders >> rules::TokenRule{D_FAT_ARROW} >>
+       body)
+          .map<ptr<Expression>>([](auto x) -> ptr<Expression> {
+            auto &[kw, lparen, binds, rparen, arrow, e] = x;
+            return std::make_unique<Lambda>(kw.source_location(),
+                                            std::move(binds), std::move(e));
+          });
+
+  return iff_expr | forall_expr | exists_expr | lambda_expr |
+         rules::CallRule<ptr<Expression>, expr_arrow>{"expr_arrow"};
 }
 
-auto make_type_rule() {
-  auto int_type = rules::TokenRule{K_INT}.map<ptr<Type>>(
-      [](auto x) { return std::make_unique<TInteger>(x.source_location()); });
-  auto float_type = rules::TokenRule{K_FLOAT}.map<ptr<Type>>(
-      [](auto x) { return std::make_unique<TFloat>(x.source_location()); });
-  auto bool_type = rules::TokenRule{K_BOOL}.map<ptr<Type>>(
-      [](auto x) { return std::make_unique<TBoolean>(x.source_location()); });
+// Types are expressions: `type` is only an alias of `expr`, kept so that call
+// sites read naturally and the grammar graph has a `type` node.
+auto make_type_rule() { return rules::CallRule<ptr<Expression>, expr>{"expr"}; }
 
-  auto tuple_type = ([]() {
-    auto base = rules::CallRule<ptr<Type>, type>{"type"};
-    auto secd =
-        (rules::TokenRule{D_COMMA} >> base).map<ptr<Type>>([](auto comma_type) {
-          return std::move(std::get<1>(comma_type));
-        });
-
-    auto full = rules::TokenRule{D_LPAREN} >> base >> ~(secd.many()) >>
-                rules::TokenRule{D_RPAREN};
-
-    return full.map<ptr<Type>>([](auto x) -> ptr<Type> {
-      Token lparen = std::get<0>(x);
-      Token rparen = std::get<3>(x);
-
-      auto &first = std::get<1>(x);
-      auto &second = std::get<2>(x);
-
-      if (!second.has_value() || second->empty()) {
-        first->extend(lparen.source_location());
-        first->extend(rparen.source_location());
-
-        return std::move(first);
-      }
-
-      vec_ptr<Type> types;
-      types.push_back(std::move(first));
-      for (auto &rest : second.value()) {
-        types.push_back(std::move(rest));
-      }
-
-      return std::make_unique<TTuple>(
-          lparen.source_location(), std::move(types), rparen.source_location());
-    });
-  })();
-
-  auto named_type =
-      rules::TokenRule{I_IDENTIFIER}.map<ptr<Type>>([](Token tok) {
-        return std::make_unique<TNamed>(tok.source_location(),
-                                        std::string(tok.text()));
-      });
-
-  return int_type | float_type | bool_type | tuple_type | named_type;
-}
-
-auto make_proposition_rule() {
-  auto basic =
-      rules::CallRule<ptr<Expression>, expr>{"expr"} >>
-      ~(rules::TokenRule{K_FOLLOWS} >> rules::TokenRule{I_IDENTIFIER} >>
-        rules::CallRule<ArgumentsList, arguments>{"arguments"});
-
-  return basic.map<ptr<Proposition>>([](auto x) -> ptr<Proposition> {
-    auto expr = std::move(std::get<0>(x));
-    auto opt_rhs = std::move(std::get<1>(x));
-
-    if (!opt_rhs.has_value()) {
-      return std::make_unique<PExp>(std::move(expr));
-    }
-
-    auto rhs = std::move(opt_rhs.value());
-
-    return std::make_unique<PFollows>(
-        std::move(expr), std::string(std::get<1>(rhs).text()),
-        std::move(std::get<3>(rhs)), std::get<4>(rhs).source_location());
-  });
-}
 auto make_proof_rule() {
   auto basic = (rules::TokenRule{D_LPAREN} >> rules::TokenRule{D_RPAREN})
                    .map<nodle::io::SourceLocation>([](auto x) {
@@ -395,16 +457,26 @@ auto make_proof_rule() {
 }
 
 auto make_params_rule() {
-  auto basic = (rules::TokenRule{I_IDENTIFIER} >> rules::TokenRule{D_COLON} >>
-                rules::CallRule<ptr<Type>, type>{"type"})
-                   .map<ptr<Param>>([](auto x) {
-                     auto ident = std::get<0>(x);
-                     auto type = std::move(std::get<2>(x));
+  // param := IDENT ':' expr        ('_' gives an anonymous Param)
+  //
+  //   x: int   -> Param{"x", int}
+  //   _: int   -> Param{int}        (is_anonymous())
+  auto basic =
+      (rules::TokenRule{I_IDENTIFIER} >> rules::TokenRule{D_COLON} >>
+       rules::CallRule<ptr<Expression>, expr>{"expr"})
+          .map<ptr<Param>>([](auto x) {
+            auto &[ident, colon, type] = x;
 
-                     return std::make_unique<Param>(ident.source_location(),
-                                                    std::string(ident.text()),
-                                                    std::move(type));
-                   });
+            if (ident.text() == "_") {
+              auto param = std::make_unique<Param>(std::move(type));
+              param->extend(ident.source_location());
+              return param;
+            }
+
+            return std::make_unique<Param>(ident.source_location(),
+                                           std::string(ident.text()),
+                                           std::move(type));
+          });
 
   auto rest =
       (rules::TokenRule{D_COMMA} >> basic)
@@ -430,8 +502,8 @@ auto make_params_rule() {
 
 auto make_function_rule() {
   auto props = (rules::TokenRule{K_SUCH} >> rules::TokenRule{K_THAT} >>
-                rules::CallRule<ptr<Proposition>, proposition>{"proposition"})
-                   .map<ptr<Proposition>>(
+                rules::CallRule<ptr<Expression>, expr>{"expr"})
+                   .map<ptr<Expression>>(
                        [](auto x) { return std::move(std::get<2>(x)); })
                    .many();
   auto definition =
@@ -477,7 +549,7 @@ auto make_function_rule() {
 
 auto make_such_that_rule() {
   return (rules::TokenRule{K_SUCH} >> rules::TokenRule{K_THAT} >>
-          rules::CallRule<ptr<Proposition>, proposition>{"proposition"})
+          rules::CallRule<ptr<Expression>, expr>{"expr"})
       .map<ptr<Member>>([](auto x) {
         auto &[such, that, prop] = x;
 
@@ -487,7 +559,7 @@ auto make_such_that_rule() {
 }
 auto make_prove_with_rule() {
   return (rules::TokenRule{K_PROVE} >>
-          rules::CallRule<ptr<Proposition>, proposition>{"proposition"} >>
+          rules::CallRule<ptr<Expression>, expr>{"expr"} >>
           rules::TokenRule{K_WITH} >> rules::TokenRule{K_PROOF} >>
           rules::CallRule<Proof, proof>{"proof"})
       .map<ptr<Member>>([](auto x) {
@@ -619,15 +691,16 @@ auto make_program_rule() {
 
 static const auto object_rule = make_object_rule();
 static const auto arguments_rule = make_arguments_list_rule();
-static const auto nonempty_arguments_rule = make_nonempty_arguments_list_rule();
+static const auto parenthesized_rule = make_parenthesized_rule();
 static const auto term_rule = make_term_rule();
 static const auto expr_times_rule = make_expr_times_rule();
 static const auto expr_addition_rule = make_expr_addition_rule();
 static const auto expr_comparison_rule = make_expr_comparison_rule();
 static const auto expr_bool_rule = make_expr_bool_rule();
+static const auto expr_follows_rule = make_expr_follows_rule();
+static const auto expr_arrow_rule = make_expr_arrow_rule();
 static const auto expr_rule = make_expr_rule();
 static const auto type_rule = make_type_rule();
-static const auto proposition_rule = make_proposition_rule();
 static const auto proof_rule = make_proof_rule();
 static const auto params_rule = make_params_rule();
 static const auto program_rule = make_program_rule();
@@ -638,8 +711,8 @@ result<Expression> object(ParserContextPtr ctx) {
 rules::ParseResult<ArgumentsList> arguments(ParserContextPtr ptr) {
   return arguments_rule.parse(ptr);
 }
-rules::ParseResult<ArgumentsList> nonempty_arguments(ParserContextPtr ptr) {
-  return nonempty_arguments_rule.parse(ptr);
+result<Expression> parenthesized(ParserContextPtr ctx) {
+  return parenthesized_rule.parse(ctx);
 }
 result<Expression> term(ParserContextPtr ctx) { return term_rule.parse(ctx); }
 result<Expression> expr_times(ParserContextPtr ctx) {
@@ -654,12 +727,15 @@ result<Expression> expr_comparison(ParserContextPtr ctx) {
 result<Expression> expr_bool(ParserContextPtr ctx) {
   return expr_bool_rule.parse(ctx);
 }
+result<Expression> expr_follows(ParserContextPtr ctx) {
+  return expr_follows_rule.parse(ctx);
+}
+result<Expression> expr_arrow(ParserContextPtr ctx) {
+  return expr_arrow_rule.parse(ctx);
+}
 result<Expression> expr(ParserContextPtr ctx) { return expr_rule.parse(ctx); }
 
 result<Type> type(ParserContextPtr ctx) { return type_rule.parse(ctx); }
-result<Proposition> proposition(ParserContextPtr ptr) {
-  return proposition_rule.parse(ptr);
-}
 rules::ParseResult<Proof> proof(ParserContextPtr ptr) {
   return proof_rule.parse(ptr);
 }
@@ -706,14 +782,13 @@ nodle::parser::graph::ParserGraph nodle::parser::Parser::generate_graph() {
   graph.add_label(arguments_graph.start_node, "arguments#start");
   graph.add_label(arguments_graph.end_node, "arguments#end");
 
-  std::string nonempty_arguments_rule_name = "nonempty_arguments";
-  auto nonempty_arguments_graph = nonempty_arguments_rule.generate_graph(
-      graph, nonempty_arguments_rule_name);
-  graph.add_attribute(nonempty_arguments_graph.start_node, "start");
-  graph.add_attribute(nonempty_arguments_graph.end_node, "end");
-  graph.add_label(nonempty_arguments_graph.start_node,
-                  "nonempty_arguments#start");
-  graph.add_label(nonempty_arguments_graph.end_node, "nonempty_arguments#end");
+  std::string parenthesized_rule_name = "parenthesized";
+  auto parenthesized_graph =
+      parenthesized_rule.generate_graph(graph, parenthesized_rule_name);
+  graph.add_attribute(parenthesized_graph.start_node, "start");
+  graph.add_attribute(parenthesized_graph.end_node, "end");
+  graph.add_label(parenthesized_graph.start_node, "parenthesized#start");
+  graph.add_label(parenthesized_graph.end_node, "parenthesized#end");
 
   std::string term_rule_name = "term";
   auto term_graph = term_rule.generate_graph(graph, term_rule_name);
@@ -754,6 +829,22 @@ nodle::parser::graph::ParserGraph nodle::parser::Parser::generate_graph() {
   graph.add_label(expr_bool_graph.start_node, "expr_bool#start");
   graph.add_label(expr_bool_graph.end_node, "expr_bool#end");
 
+  std::string expr_follows_rule_name = "expr_follows";
+  auto expr_follows_graph =
+      expr_follows_rule.generate_graph(graph, expr_follows_rule_name);
+  graph.add_attribute(expr_follows_graph.start_node, "start");
+  graph.add_attribute(expr_follows_graph.end_node, "end");
+  graph.add_label(expr_follows_graph.start_node, "expr_follows#start");
+  graph.add_label(expr_follows_graph.end_node, "expr_follows#end");
+
+  std::string expr_arrow_rule_name = "expr_arrow";
+  auto expr_arrow_graph =
+      expr_arrow_rule.generate_graph(graph, expr_arrow_rule_name);
+  graph.add_attribute(expr_arrow_graph.start_node, "start");
+  graph.add_attribute(expr_arrow_graph.end_node, "end");
+  graph.add_label(expr_arrow_graph.start_node, "expr_arrow#start");
+  graph.add_label(expr_arrow_graph.end_node, "expr_arrow#end");
+
   std::string expr_rule_name = "expr";
   auto expr_graph = expr_rule.generate_graph(graph, expr_rule_name);
   graph.add_attribute(expr_graph.start_node, "start");
@@ -767,14 +858,6 @@ nodle::parser::graph::ParserGraph nodle::parser::Parser::generate_graph() {
   graph.add_attribute(type_graph.end_node, "end");
   graph.add_label(type_graph.start_node, "type#start");
   graph.add_label(type_graph.end_node, "type#end");
-
-  std::string proposition_rule_name = "proposition";
-  auto proposition_graph =
-      proposition_rule.generate_graph(graph, proposition_rule_name);
-  graph.add_attribute(proposition_graph.start_node, "start");
-  graph.add_attribute(proposition_graph.end_node, "end");
-  graph.add_label(proposition_graph.start_node, "proposition#start");
-  graph.add_label(proposition_graph.end_node, "proposition#end");
 
   std::string proof_rule_name = "proof";
   auto proof_graph = proof_rule.generate_graph(graph, proof_rule_name);

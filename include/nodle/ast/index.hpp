@@ -25,6 +25,7 @@ public:
   void visit(const Var &node) override;
   void visit(const ETuple &node) override;
   void visit(const Self &node) override;
+  void visit(const Universe &node) override;
   void visit(const EBinOp &node) override;
   void visit(const Not &node) override;
   void visit(const If &node) override;

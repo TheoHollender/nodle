@@ -157,6 +157,38 @@ TEST(LexerLex, DoubleDashIsAnEdgeNotTwoMinus) {
             (Types{I_IDENTIFIER, D_EDGE, O_MINUS, I_IDENTIFIER}));
 }
 
+TEST(LexerLex, ArrowsBeatTheirPrefixes) {
+  EXPECT_EQ(types_of(lex("a->b")),
+            (Types{I_IDENTIFIER, D_ARROW, I_IDENTIFIER}));
+  EXPECT_EQ(types_of(lex("a - >b")),
+            (Types{I_IDENTIFIER, O_MINUS, O_GREATER_THAN, I_IDENTIFIER}));
+  EXPECT_EQ(types_of(lex("a-->b")),
+            (Types{I_IDENTIFIER, D_EDGE, O_GREATER_THAN, I_IDENTIFIER}));
+  EXPECT_EQ(types_of(lex("x=>y")),
+            (Types{I_IDENTIFIER, D_FAT_ARROW, I_IDENTIFIER}));
+  EXPECT_EQ(types_of(lex("x==>y")),
+            (Types{I_IDENTIFIER, O_EQUAL, O_GREATER_THAN, I_IDENTIFIER}));
+  EXPECT_EQ(types_of(lex("x>=y")),
+            (Types{I_IDENTIFIER, O_GREATER_EQUAL, I_IDENTIFIER}));
+}
+
+TEST(LexerLex, QuantifiersAndLambdas) {
+  EXPECT_EQ(types_of(lex("forall x: int. exists y: int. x < y")),
+            (Types{K_FORALL, I_IDENTIFIER, D_COLON, K_INT, D_DOT, K_EXISTS,
+                   I_IDENTIFIER, D_COLON, K_INT, D_DOT, I_IDENTIFIER,
+                   O_LESS_THAN, I_IDENTIFIER}));
+  EXPECT_EQ(types_of(lex("(fun x: int => x + 1)")),
+            (Types{D_LPAREN, K_FUN, I_IDENTIFIER, D_COLON, K_INT, D_FAT_ARROW,
+                   I_IDENTIFIER, O_PLUS, L_INT, D_RPAREN}));
+  EXPECT_EQ(types_of(lex("(int -> bool)")),
+            (Types{D_LPAREN, K_INT, D_ARROW, K_BOOL, D_RPAREN}));
+  // `_` (an anonymous binder) is an ordinary identifier.
+  EXPECT_EQ(types_of(lex("_: int")), (Types{I_IDENTIFIER, D_COLON, K_INT}));
+  // Identifiers that merely start with a keyword stay identifiers.
+  EXPECT_EQ(types_of(lex("function forall_ existsx")),
+            (Types{I_IDENTIFIER, I_IDENTIFIER, I_IDENTIFIER}));
+}
+
 TEST(LexerLex, Numbers) {
   EXPECT_EQ(types_of(lex("1 2.5 .5")), (Types{L_INT, L_FLOAT, L_FLOAT}));
   EXPECT_EQ(texts_of(lex("1 2.5 .5")), (Texts{"1", "2.5", ".5"}));

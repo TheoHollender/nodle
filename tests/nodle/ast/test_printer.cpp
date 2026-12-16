@@ -99,6 +99,7 @@ TEST_F(AstPrinter, Literals) {
   EXPECT_EQ(to_string(EBool(loc(), false)), "false");
   EXPECT_EQ(to_string(Var(loc(), "x")), "x");
   EXPECT_EQ(to_string(Self(loc())), "self");
+  EXPECT_EQ(to_string(Universe(loc())), "Type");
 }
 
 TEST_F(AstPrinter, NotAndIfAreParenthesized) {

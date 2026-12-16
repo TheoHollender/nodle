@@ -29,6 +29,7 @@ void AstIndex::visit(const ETuple &node) {
   }
 }
 void AstIndex::visit(const Self &node) { (void)node; }
+void AstIndex::visit(const Universe &node) { (void)node; }
 void AstIndex::visit(const EBinOp &node) {
   prepareCache(node.lhs.get());
   prepareCache(node.rhs.get());

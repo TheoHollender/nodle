@@ -8,6 +8,7 @@
 #include "nodle/types/elaborate.hpp"
 #include "nodle/types/environment.hpp"
 #include "nodle/types/script.hpp"
+#include "nodle/types/smt.hpp"
 #include "nodle/types/verify.hpp"
 
 namespace nodle::cli {
@@ -19,10 +20,15 @@ void CheckCLI::pre_argument_parser(argparse::ArgumentParser &parser) {
   parser.add_argument("--no-check")
       .help("Do not check before generating C++ (the default for now)")
       .flag();
+  parser.add_argument("--z3-rlimit")
+      .help("The work z3 may spend on each `use z3()`, in z3 resource units")
+      .default_value(types::Smt::default_rlimit)
+      .scan<'u', unsigned>();
 }
 
 bool CheckCLI::post_argument_parser(argparse::ArgumentParser &parser) {
   enabled_ = parser.get<bool>("--check");
+  z3_rlimit_ = parser.get<unsigned>("--z3-rlimit");
   if (enabled_ && parser.get<bool>("--no-check")) {
     err_ << "error: options --check and --no-check exclude each other\n";
     std::exit(1);
@@ -53,7 +59,8 @@ bool CheckCLI::on_finish() {
   env.add(programs, diagnostics);
   types::Globals globals = types::verify(env, diagnostics);
   types::check_cycles(env, globals, diagnostics);
-  types::check_proofs(env, globals, diagnostics);
+  types::ProofStats stats =
+      types::check_proofs(env, globals, diagnostics, z3_rlimit_);
 
   for (const types::Diagnostic &diagnostic : diagnostics.all()) {
     err_ << types::to_string(diagnostic);
@@ -61,7 +68,12 @@ bool CheckCLI::on_finish() {
   for (const auto &[file, program] : files_) {
     std::size_t axioms = env.axiom_count(*file);
     err_ << file->path().string() << ": " << axioms
-         << (axioms == 1 ? " axiom" : " axioms") << "\n";
+         << (axioms == 1 ? " axiom" : " axioms");
+    std::size_t z3 = stats.z3_proofs(*file);
+    if (z3 > 0) {
+      err_ << ", " << z3 << (z3 == 1 ? " z3 proof" : " z3 proofs");
+    }
+    err_ << "\n";
   }
 
   passed_ = !diagnostics.has_errors();

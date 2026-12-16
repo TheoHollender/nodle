@@ -8,6 +8,8 @@ written in C++20.
 
 - A C++20 compiler
 - GNU `make`
+- [z3](https://github.com/Z3Prover/z3), used by the checker
+  (`sudo apt install libz3-dev` on Ubuntu/Debian)
 - [GoogleTest](https://github.com/google/googletest), only needed for the
   tests (`sudo apt install libgtest-dev` on Ubuntu/Debian)
 - `clang-format`, only needed for `./lint.sh`

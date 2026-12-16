@@ -12,7 +12,9 @@
         version = "0.1.0";
         src = self;
         nativeBuildInputs = [ pkgs.pkg-config ];
-        buildInputs = [ pkgs.gtest ];
+        buildInputs = [ pkgs.gtest pkgs.z3 ];
+        # `make -j`: without it, stdenv compiles one file at a time.
+        enableParallelBuilding = true;
       };
     in
     {

@@ -110,6 +110,26 @@ TEST_F(CheckRun, ProofsAreChecked) {
   EXPECT_TRUE(contains(err_.str(), "error: circular proof: Bad -> Bad\n"));
 }
 
+TEST_F(CheckRun, Z3ProofsAreCountedPerFile) {
+  auto source =
+      SourceFile::from_string("prog.nodle", "lemma SqGeSelf(n: int):\n"
+                                            "  such that (n >= 1)\n"
+                                            "  prove (n * n >= n) with proof\n"
+                                            "    use z3()\n");
+  EXPECT_TRUE(run({"--check"}, {source}));
+  EXPECT_EQ(err_.str(), "prog.nodle: 0 axioms, 1 z3 proof\n");
+}
+
+TEST_F(CheckRun, TheWorkOfZ3IsBounded) {
+  auto source =
+      SourceFile::from_string("prog.nodle", "lemma SqGeSelf(n: int):\n"
+                                            "  such that (n >= 1)\n"
+                                            "  prove (n * n >= n) with proof\n"
+                                            "    use z3()\n");
+  EXPECT_FALSE(run({"--check", "--z3-rlimit", "1"}, {source}));
+  EXPECT_TRUE(contains(err_.str(), "error: z3 gave up on Le(n, "));
+}
+
 TEST_F(CheckRun, AFailingCheckPrintsNoCpp) {
   EXPECT_FALSE(run({"--check", "-Ec"}, {recursive}));
   EXPECT_EQ(out_.str(), "");

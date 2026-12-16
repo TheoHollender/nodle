@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "nodle/types/elaborate.hpp"
+#include "nodle/types/smt.hpp"
 
 namespace nodle::types {
 
@@ -55,8 +56,8 @@ struct Step {
 
 class ScriptBuilder {
 public:
-  ScriptBuilder(const Environment &env, const Globals &globals)
-      : env_(env), globals_(globals), checker_(globals) {}
+  ScriptBuilder(const Environment &env, const Globals &globals, Smt &smt)
+      : env_(env), globals_(globals), smt_(smt), checker_(globals) {}
 
   TmP build(const GlobalEntry &entry) {
     const ast::LemmaDecl &lemma = *entry.lemma;
@@ -65,25 +66,25 @@ public:
     // The parameters and the hypotheses, as the binders of the proof term.
     std::vector<std::pair<std::string, TmP>> binders;
     TmP type = statement;
-    ValP goal = checker_.eval(ctx_, statement);
+    goal_ = checker_.eval(ctx_, statement);
     std::size_t arity = lemma.params.size() + precondition_count(lemma);
     for (std::size_t i = 0; i < arity; i++) {
       const auto *pi = type->as<core::Pi>();
-      const auto *pi_value = goal->as<val::Pi>();
+      const auto *pi_value = goal_->as<val::Pi>();
       binders.emplace_back(pi->name, pi->domain);
       type = pi->codomain;
       ctx_ = ctx_.bind(pi_value->name, pi_value->domain);
-      goal = checker_.normalizer().apply(pi_value->codomain, ctx_.env.back());
+      goal_ = checker_.normalizer().apply(pi_value->codomain, ctx_.env.back());
     }
 
     const ast::Prove &prove = *prove_clause(lemma);
     for (const auto &use : prove.proof) {
       step(*use);
     }
-    TmP body = checker_.prove(ctx_, goal);
+    TmP body = checker_.prove(ctx_, goal_);
     if (body == nullptr) {
       fail(prove.goal->source_location,
-           "goal not established: " + checker_.show(ctx_, goal));
+           "goal not established: " + checker_.show(ctx_, goal_));
     }
 
     for (auto it = steps_.rbegin(); it != steps_.rend(); ++it) {
@@ -98,8 +99,10 @@ public:
 private:
   const Environment &env_;
   const Globals &globals_;
+  Smt &smt_;
   Checker checker_;
   Ctx ctx_;
+  ValP goal_;
   std::vector<Step> steps_;
 
   // The lemma that `use` names.
@@ -118,7 +121,43 @@ private:
     return *used;
   }
 
+  // `let hK: type = term`, a new fact for the steps after it.
+  void bind(const TmP &term, const ValP &type) {
+    std::string name = "h" + std::to_string(steps_.size() + 1);
+    ValP value = checker_.eval(ctx_, term);
+    steps_.push_back(
+        {name, checker_.normalizer().quote(ctx_.level(), type), term});
+    ctx_ = ctx_.define(name, type, value);
+  }
+
+  // `use z3()`: the current goal, proved by z3 from the facts in context.
+  void z3_step(const ast::Use &use) {
+    const io::SourceLocation &loc = use.source_location;
+    if (!use.args.empty()) {
+      fail(loc, "`use z3()` takes no argument");
+    }
+    SmtResult result = smt_.prove(ctx_, goal_);
+    std::string goal = checker_.show(ctx_, goal_);
+    switch (result.status) {
+    case SmtResult::Status::Proved:
+      break;
+    case SmtResult::Status::Refuted:
+      fail(loc,
+           "z3 could not prove " + goal +
+               (result.detail.empty() ? ""
+                                      : ": counterexample " + result.detail));
+    case SmtResult::Status::Unknown:
+      fail(loc, "z3 gave up on " + goal + ": " + result.detail);
+    }
+    TmP goal_term = checker_.normalizer().quote(ctx_.level(), goal_);
+    bind(make(core::Oracle{goal_term, result.cert}, loc), goal_);
+  }
+
   void step(const ast::Use &use) {
+    if (use.name == "z3") {
+      z3_step(use);
+      return;
+    }
     const io::SourceLocation &loc = use.source_location;
     const GlobalEntry &used = used_lemma(use);
     std::size_t params = used.lemma->params.size();
@@ -159,11 +198,7 @@ private:
           checker_.normalizer().apply(pi->codomain, checker_.eval(ctx_, proof));
     }
 
-    std::string name = "h" + std::to_string(steps_.size() + 1);
-    ValP value = checker_.eval(ctx_, term);
-    steps_.push_back(
-        {name, checker_.normalizer().quote(ctx_.level(), type), term});
-    ctx_ = ctx_.define(name, type, value);
+    bind(term, type);
   }
 };
 
@@ -239,13 +274,29 @@ private:
 } // namespace
 
 CheckedGlobal prove_lemma(const GlobalEntry &entry, const Environment &env,
-                          const Globals &globals) {
-  TmP value = ScriptBuilder(env, globals).build(entry);
-  return Checker(globals).definition(globals.at(entry.name).type, value);
+                          const Globals &globals, Smt &smt) {
+  TmP value = ScriptBuilder(env, globals, smt).build(entry);
+  // The kernel replays each `Oracle` from the hypotheses it lists.
+  Tactics tactics;
+  tactics.verify = [&smt](const Ctx &ctx, const ValP &goal,
+                          const Certificate *cert) {
+    return cert != nullptr &&
+           smt.prove(ctx, goal, cert).status == SmtResult::Status::Proved;
+  };
+  return Checker(globals, std::move(tactics))
+      .definition(globals.at(entry.name).type, value);
 }
 
-void check_proofs(const Environment &env, Globals &globals,
-                  Diagnostics &diagnostics) {
+std::size_t ProofStats::z3_proofs(const io::SourceFile &file) const {
+  auto it = z3_proofs_by_file.find(&file);
+  return it == z3_proofs_by_file.end() ? 0 : it->second;
+}
+
+ProofStats check_proofs(const Environment &env, Globals &globals,
+                        Diagnostics &diagnostics, unsigned rlimit) {
+  ProofStats stats;
+  Normalizer norm(globals);
+  Smt smt(norm, rlimit);
   std::vector<bool> circular = ProofCycles(env, diagnostics).run();
   const auto &entries = env.globals();
   for (std::size_t i = 0; i < entries.size(); i++) {
@@ -259,21 +310,23 @@ void check_proofs(const Environment &env, Globals &globals,
         prove_clause(*entry.lemma) == nullptr) {
       continue;
     }
-    if (const ast::Use *z3 = find_use(*entry.lemma, "z3")) {
-      diagnostics.warning(z3->source_location,
-                          "z3 is not available yet: lemma `" + entry.name +
-                              "` is not checked");
-      continue;
-    }
     try {
-      it->second.value = prove_lemma(entry, env, globals).value;
+      norm.refuel();
+      TmP value = prove_lemma(entry, env, globals, smt).value;
+      it->second.value = value;
       it->second.transparent = false;
+      for (const TmP &sub : subterms(value)) {
+        if (sub->as<core::Oracle>() != nullptr) {
+          stats.z3_proofs_by_file[entry.location.file().get()]++;
+        }
+      }
     } catch (const KernelError &err) {
       diagnostics.error(err.location.value_or(entry.location), err.what());
     } catch (const ElabError &err) {
       diagnostics.error(err.location, err.what());
     }
   }
+  return stats;
 }
 
 } // namespace nodle::types

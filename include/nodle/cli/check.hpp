@@ -11,9 +11,11 @@
 namespace nodle::cli {
 
 /**
- * `--check`: elaborates every file of the command line together, then checks
- * that no definition is recursive. The diagnostics and the number of axioms
- * of each file go to `err`, so that standard output only holds C++.
+ * `--check`: elaborates every file of the command line together, checks the
+ * types and values, that no definition is recursive, and the proofs of the
+ * lemmas, with z3 for each `use z3()` (bounded by `--z3-rlimit`). The
+ * diagnostics and the number of axioms and z3 proofs of each file go to
+ * `err`, so that standard output only holds C++.
  *
  * `--no-check` is accepted and does nothing yet: codegen only checks under
  * `--check` until the checker covers the examples.
@@ -42,6 +44,7 @@ private:
   std::ostream &err_;
   bool enabled_ = false;
   bool passed_ = false;
+  unsigned z3_rlimit_ = 0;
   std::vector<std::pair<io::SourceFile::Ptr, const ast::Program *>> files_;
 };
 

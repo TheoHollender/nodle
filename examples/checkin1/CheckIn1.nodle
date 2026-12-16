@@ -9,7 +9,8 @@ lemma LessOrEqualIsTransitive(x: int, y: int, z: int):
     such that (x <= y)
     such that (y <= z)
 
-    prove (x <= z) with proof ()
+    prove (x <= z) with proof
+        use z3()
 
 lemma LessOrEqualIsTransitiveFour(x: int, y: int, z: int, w: int):
     such that (x <= y)
@@ -21,7 +22,8 @@ lemma LessOrEqualIsTransitiveFour(x: int, y: int, z: int, w: int):
         use LessOrEqualIsTransitive(x, z, w)
 
 lemma ZeroIsNeutral(y: int):
-    prove (0 + y == y) with proof ()
+    prove (0 + y == y) with proof
+        use z3()
 
 // ---- Functions -----------------------------------------------------------
 

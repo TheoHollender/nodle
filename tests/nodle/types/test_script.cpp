@@ -35,7 +35,10 @@ protected:
   std::vector<std::unique_ptr<nodle::ast::Program>> programs_;
 
   // Checks `sources` together, as files on the command line.
-  void check_sources(const std::vector<std::string> &sources) {
+  ProofStats stats_;
+
+  void check_sources(const std::vector<std::string> &sources,
+                     unsigned rlimit = Smt::default_rlimit) {
     std::vector<const nodle::ast::Program *> programs;
     for (std::size_t i = 0; i < sources.size(); i++) {
       auto file = SourceFile::from_string(
@@ -47,7 +50,7 @@ protected:
     }
     env_.add(programs, diagnostics_);
     globals_ = verify(env_, diagnostics_);
-    check_proofs(env_, globals_, diagnostics_);
+    stats_ = check_proofs(env_, globals_, diagnostics_, rlimit);
   }
 
   void check_source(const std::string &source) { check_sources({source}); }
@@ -177,7 +180,72 @@ TEST_F(Script, ALemmaCannotUseItself) {
   EXPECT_EQ(messages(), Messages{"circular proof: Bad -> Bad"});
 }
 
-TEST_F(Script, AProofWithZ3IsNotCheckedYet) {
+TEST_F(Script, Z3ProvesTheGoalFromTheHypotheses) {
+  check_source("lemma LeTrans(a: int, b: int, c: int):\n"
+               "    such that (a <= b)\n"
+               "    such that (b <= c)\n"
+               "    prove (a <= c) with proof\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_EQ(to_string(globals_["LeTrans"].value),
+            "(fun (a: int) => (fun (b: int) => (fun (c: int) => (fun (p1: "
+            "Le(a, b)) => (fun (p2: Le(b, c)) => (let h1: Le(a, c) = "
+            "Oracle(Le(a, c)) in h1))))))");
+  EXPECT_EQ(stats_.z3_proofs(*env_.find("LeTrans")->location.file()), 1u);
+}
+
+TEST_F(Script, Z3UsesTheFactsOfTheUsesBeforeIt) {
+  // a * c <= b * c needs (b - a) * c >= 0, which z3 does not find alone.
+  check_source("lemma MulNonneg(a: int, b: int):\n"
+               "    such that (a >= 0)\n"
+               "    such that (b >= 0)\n"
+               "    prove (a * b >= 0) with proof\n"
+               "        use axiom()\n"
+               "lemma MulRightMono(a: int, b: int, c: int):\n"
+               "    such that (b - a >= 0)\n"
+               "    such that (c >= 0)\n"
+               "    prove (a * c <= b * c) with proof\n"
+               "        use MulNonneg(b - a, c);\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["MulRightMono"].value, nullptr);
+}
+
+TEST_F(Script, AFalseGoalGetsACounterexample) {
+  check_source("lemma L(a: int):\n"
+               "    such that (a + 1 == 3)\n"
+               "    prove (a == 3) with proof\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{"z3 could not prove Eq(int, a, 3): "
+                                 "counterexample a = 2"});
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "use z3()");
+  EXPECT_EQ(globals_["L"].value, nullptr);
+}
+
+TEST_F(Script, Z3TakesNoArgument) {
+  check_source("lemma L(a: int):\n"
+               "    prove (a <= a) with proof\n"
+               "        use z3(a)\n");
+
+  EXPECT_EQ(messages(), Messages{"`use z3()` takes no argument"});
+}
+
+TEST_F(Script, Z3CanGiveUp) {
+  check_sources({"lemma L(n: int):\n"
+                 "    such that (n >= 1)\n"
+                 "    prove (n * n * n >= n) with proof\n"
+                 "        use z3()\n"},
+                /*rlimit=*/1);
+
+  ASSERT_EQ(messages().size(), 1u);
+  EXPECT_EQ(messages()[0].rfind("z3 gave up on Le(n, ", 0), 0u)
+      << messages()[0];
+}
+
+TEST_F(Script, TheStatementOfAZ3LemmaIsUsable) {
   check_source("lemma LeRefl(a: int):\n"
                "    prove (a <= a) with proof\n"
                "        use z3()\n"
@@ -185,13 +253,9 @@ TEST_F(Script, AProofWithZ3IsNotCheckedYet) {
                "    prove (a <= a) with proof\n"
                "        use LeRefl(a)\n");
 
-  ASSERT_EQ(diagnostics_.all().size(), 1u);
-  EXPECT_EQ(diagnostics_.all()[0].severity, Severity::Warning);
-  EXPECT_EQ(diagnostics_.all()[0].location.text(), "use z3()");
-  EXPECT_EQ(messages(),
-            Messages{"z3 is not available yet: lemma `LeRefl` is not checked"});
-  // Its statement is still usable.
+  EXPECT_EQ(messages(), Messages{});
   EXPECT_NE(globals_["Uses"].value, nullptr);
+  EXPECT_EQ(stats_.z3_proofs(*env_.find("LeRefl")->location.file()), 1u);
 }
 
 TEST_F(Script, AnEqualityGoalIsProvedByComputation) {

@@ -15,7 +15,7 @@ namespace nodle::types {
 struct Tm;
 using TmP = std::shared_ptr<const Tm>;
 
-// Defined by `arith`.
+// Defined in smt.hpp: what an `Oracle` was proved from.
 struct Certificate;
 
 enum class IntOp { Add, Sub, Mul, Div, Mod };

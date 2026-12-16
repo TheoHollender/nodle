@@ -17,7 +17,6 @@ struct DefaultVisitor : public Visitor {
 
   // Expressions
   void visit(const EInteger &node) override { visit_other(node); }
-  void visit(const EFloat &node) override { visit_other(node); }
   void visit(const EBool &node) override { visit_other(node); }
   void visit(const Var &node) override { visit_other(node); }
   void visit(const ETuple &node) override { visit_other(node); }

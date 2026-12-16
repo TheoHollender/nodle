@@ -1,0 +1,369 @@
+#include "nodle/types/term.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <type_traits>
+
+using namespace nodle::types;
+
+namespace {
+
+struct Child {
+  TmP term;
+  std::size_t binds;
+};
+
+// ==== Children of each node ====
+
+using Children = std::vector<Child>;
+
+Children children_of(const core::Lam &n) {
+  return {{n.domain, 0}, {n.body, 1}};
+}
+Children children_of(const core::Pi &n) {
+  return {{n.domain, 0}, {n.codomain, 1}};
+}
+Children children_of(const core::Sigma &n) {
+  return {{n.fst_type, 0}, {n.snd_type, 1}};
+}
+Children children_of(const core::Let &n) {
+  return {{n.type, 0}, {n.value, 0}, {n.body, 1}};
+}
+Children children_of(const core::App &n) { return {{n.fn, 0}, {n.arg, 0}}; }
+Children children_of(const core::Ann &n) { return {{n.term, 0}, {n.type, 0}}; }
+Children children_of(const core::IntArith &n) {
+  return {{n.lhs, 0}, {n.rhs, 0}};
+}
+Children children_of(const core::IntTest &n) {
+  return {{n.lhs, 0}, {n.rhs, 0}};
+}
+Children children_of(const core::If &n) {
+  return {{n.cond, 0}, {n.then_branch, 0}, {n.else_branch, 0}};
+}
+Children children_of(const core::Succ &n) { return {{n.pred, 0}}; }
+Children children_of(const core::NatRec &n) {
+  return {{n.motive, 0}, {n.zero, 0}, {n.succ, 0}, {n.target, 0}};
+}
+Children children_of(const core::ToInt &n) { return {{n.nat, 0}}; }
+Children children_of(const core::Eq &n) {
+  return {{n.type, 0}, {n.lhs, 0}, {n.rhs, 0}};
+}
+Children children_of(const core::Refl &n) { return {{n.term, 0}}; }
+Children children_of(const core::J &n) {
+  return {{n.type, 0}, {n.from, 0}, {n.motive, 0},
+          {n.base, 0}, {n.to, 0},   {n.proof, 0}};
+}
+Children children_of(const core::Le &n) { return {{n.lhs, 0}, {n.rhs, 0}}; }
+Children children_of(const core::Lt &n) { return {{n.lhs, 0}, {n.rhs, 0}}; }
+Children children_of(const core::And &n) { return {{n.lhs, 0}, {n.rhs, 0}}; }
+Children children_of(const core::Pair &n) { return {{n.fst, 0}, {n.snd, 0}}; }
+Children children_of(const core::Fst &n) { return {{n.pair, 0}}; }
+Children children_of(const core::Snd &n) { return {{n.pair, 0}}; }
+Children children_of(const core::Oracle &n) { return {{n.goal, 0}}; }
+Children children_of(const core::CmpS &n) { return {{n.lhs, 0}, {n.rhs, 0}}; }
+Children children_of(const core::AndS &n) { return {{n.lhs, 0}, {n.rhs, 0}}; }
+Children children_of(const core::FieldS &n) { return {{n.object, 0}}; }
+Children children_of(const core::ProjS &n) { return {{n.tuple, 0}}; }
+
+template <typename T, typename... Ts>
+constexpr bool is_one_of = (std::is_same_v<T, Ts> || ...);
+
+template <typename Leaf> Children children_of(const Leaf &) {
+  static_assert(is_one_of<Leaf, core::Var, core::Global, core::Axiom,
+                          core::Universe, core::Int, core::IntLit, core::Bool,
+                          core::BoolLit, core::Nat, core::Zero>,
+                "children_of: a node with children has no overload");
+  return {};
+}
+
+Children children(const Tm &term) {
+  return std::visit([](const auto &n) { return children_of(n); }, term.node);
+}
+
+// ==== Data of each node, other than its children ====
+
+bool same_data(const core::Var &a, const core::Var &b) {
+  return a.index == b.index;
+}
+bool same_data(const core::Global &a, const core::Global &b) {
+  return a.name == b.name;
+}
+bool same_data(const core::Axiom &a, const core::Axiom &b) {
+  return a.name == b.name;
+}
+bool same_data(const core::IntLit &a, const core::IntLit &b) {
+  return a.value == b.value;
+}
+bool same_data(const core::BoolLit &a, const core::BoolLit &b) {
+  return a.value == b.value;
+}
+bool same_data(const core::IntArith &a, const core::IntArith &b) {
+  return a.op == b.op;
+}
+bool same_data(const core::IntTest &a, const core::IntTest &b) {
+  return a.op == b.op;
+}
+bool same_data(const core::CmpS &a, const core::CmpS &b) {
+  return a.op == b.op;
+}
+bool same_data(const core::Oracle &a, const core::Oracle &b) {
+  return a.cert == b.cert;
+}
+bool same_data(const core::FieldS &a, const core::FieldS &b) {
+  return a.field == b.field;
+}
+bool same_data(const core::ProjS &a, const core::ProjS &b) {
+  return a.index == b.index;
+}
+template <typename T> bool same_data(const T &, const T &) { return true; }
+
+// `a` and `b` hold the same kind of node.
+bool same_data(const Tm &a, const Tm &b) {
+  return std::visit(
+      [&b](const auto &x) {
+        return same_data(x, std::get<std::decay_t<decltype(x)>>(b.node));
+      },
+      a.node);
+}
+
+// ==== Printing ====
+
+const char *symbol(IntOp op) {
+  switch (op) {
+  case IntOp::Add:
+    return "+";
+  case IntOp::Sub:
+    return "-";
+  case IntOp::Mul:
+    return "*";
+  case IntOp::Div:
+    return "/";
+  case IntOp::Mod:
+    return "%";
+  }
+  return "?";
+}
+
+const char *symbol(Cmp op) {
+  switch (op) {
+  case Cmp::Eq:
+    return "==";
+  case Cmp::Le:
+    return "<=";
+  case Cmp::Lt:
+    return "<";
+  }
+  return "?";
+}
+
+const char *test_name(Cmp op) {
+  switch (op) {
+  case Cmp::Eq:
+    return "BEq";
+  case Cmp::Le:
+    return "BLe";
+  case Cmp::Lt:
+    return "BLt";
+  }
+  return "?";
+}
+
+class Printer {
+public:
+  explicit Printer(std::vector<std::string> names) : names_(std::move(names)) {}
+
+  std::string print(const TmP &term) {
+    if (term == nullptr) {
+      return "<null>";
+    }
+    return std::visit([this](const auto &n) { return print(n); }, term->node);
+  }
+
+private:
+  std::vector<std::string> names_;
+
+  std::string infix(const TmP &lhs, const std::string &op, const TmP &rhs) {
+    return "(" + print(lhs) + " " + op + " " + print(rhs) + ")";
+  }
+
+  std::string call(const std::string &head, std::vector<TmP> args) {
+    std::string out = head + "(";
+    for (std::size_t i = 0; i < args.size(); i++) {
+      out += (i > 0 ? ", " : "") + print(args[i]);
+    }
+    return out + ")";
+  }
+
+  // A name not already in scope, so that every variable prints unambiguously.
+  std::string fresh(const std::string &name) {
+    std::string result = name.empty() ? "_" : name;
+    while (std::find(names_.begin(), names_.end(), result) != names_.end()) {
+      result += "'";
+    }
+    return result;
+  }
+
+  template <typename F> std::string under(const std::string &name, F body) {
+    names_.push_back(name);
+    std::string out = body();
+    names_.pop_back();
+    return out;
+  }
+
+  std::string binder(const std::string &keyword, const std::string &name,
+                     const TmP &type, const std::string &separator,
+                     const TmP &body) {
+    std::string x = fresh(name);
+    std::string head = keyword + " (" + x + ": " + print(type) + ")";
+    return "(" + head + separator + under(x, [&] { return print(body); }) + ")";
+  }
+
+  std::string print(const core::Var &n) {
+    if (n.index < names_.size()) {
+      return names_[names_.size() - 1 - n.index];
+    }
+    return "#" + std::to_string(n.index);
+  }
+  std::string print(const core::Global &n) { return n.name; }
+  std::string print(const core::Axiom &n) { return n.name; }
+  std::string print(const core::Lam &n) {
+    return binder("fun", n.name, n.domain, " => ", n.body);
+  }
+  std::string print(const core::App &n) {
+    std::vector<TmP> args{n.arg};
+    TmP head = n.fn;
+    while (const auto *app = head->as<core::App>()) {
+      args.insert(args.begin(), app->arg);
+      head = app->fn;
+    }
+    return call(print(head), args);
+  }
+  std::string print(const core::Pi &n) {
+    if (!mentions(n.codomain, 0)) {
+      return "(" + print(n.domain) + " -> " +
+             under("_", [&] { return print(n.codomain); }) + ")";
+    }
+    return binder("forall", n.name, n.domain, ". ", n.codomain);
+  }
+  std::string print(const core::Let &n) {
+    std::string x = fresh(n.name);
+    return "(let " + x + ": " + print(n.type) + " = " + print(n.value) +
+           " in " + under(x, [&] { return print(n.body); }) + ")";
+  }
+  std::string print(const core::Ann &n) { return infix(n.term, ":", n.type); }
+  std::string print(const core::Universe &) { return "Type"; }
+  std::string print(const core::Int &) { return "int"; }
+  std::string print(const core::IntLit &n) { return std::to_string(n.value); }
+  std::string print(const core::IntArith &n) {
+    return infix(n.lhs, symbol(n.op), n.rhs);
+  }
+  std::string print(const core::IntTest &n) {
+    return call(test_name(n.op), {n.lhs, n.rhs});
+  }
+  std::string print(const core::Bool &) { return "bool"; }
+  std::string print(const core::BoolLit &n) {
+    return n.value ? "true" : "false";
+  }
+  std::string print(const core::If &n) {
+    return "(if " + print(n.cond) + " then " + print(n.then_branch) + " else " +
+           print(n.else_branch) + ")";
+  }
+  std::string print(const core::Nat &) { return "Nat"; }
+  std::string print(const core::Zero &) { return "zero"; }
+  std::string print(const core::Succ &n) { return call("succ", {n.pred}); }
+  std::string print(const core::NatRec &n) {
+    return call("NatRec", {n.motive, n.zero, n.succ, n.target});
+  }
+  std::string print(const core::ToInt &n) { return call("toInt", {n.nat}); }
+  std::string print(const core::Eq &n) {
+    return call("Eq", {n.type, n.lhs, n.rhs});
+  }
+  std::string print(const core::Refl &n) { return call("Refl", {n.term}); }
+  std::string print(const core::J &n) {
+    return call("J", {n.type, n.from, n.motive, n.base, n.to, n.proof});
+  }
+  std::string print(const core::Le &n) { return call("Le", {n.lhs, n.rhs}); }
+  std::string print(const core::Lt &n) { return call("Lt", {n.lhs, n.rhs}); }
+  std::string print(const core::And &n) { return call("And", {n.lhs, n.rhs}); }
+  std::string print(const core::Sigma &n) {
+    return binder("exists", n.name, n.fst_type, ". ", n.snd_type);
+  }
+  std::string print(const core::Pair &n) {
+    return call("Pair", {n.fst, n.snd});
+  }
+  std::string print(const core::Fst &n) { return call("Fst", {n.pair}); }
+  std::string print(const core::Snd &n) { return call("Snd", {n.pair}); }
+  std::string print(const core::Oracle &n) { return call("Oracle", {n.goal}); }
+  std::string print(const core::CmpS &n) {
+    return infix(n.lhs, symbol(n.op), n.rhs);
+  }
+  std::string print(const core::AndS &n) { return infix(n.lhs, "and", n.rhs); }
+  std::string print(const core::FieldS &n) {
+    return print(n.object) + "." + n.field;
+  }
+  std::string print(const core::ProjS &n) {
+    return print(n.tuple) + "." + std::to_string(n.index);
+  }
+};
+
+} // namespace
+
+std::optional<long long> nodle::types::fold(IntOp op, long long a,
+                                            long long b) {
+  long long result = 0;
+  auto unless = [&result](bool overflow) -> std::optional<long long> {
+    return overflow ? std::nullopt : std::optional(result);
+  };
+  switch (op) {
+  case IntOp::Add:
+    return unless(__builtin_add_overflow(a, b, &result));
+  case IntOp::Sub:
+    return unless(__builtin_sub_overflow(a, b, &result));
+  case IntOp::Mul:
+    return unless(__builtin_mul_overflow(a, b, &result));
+  case IntOp::Div:
+  case IntOp::Mod:
+    if (b == 0 || (a == std::numeric_limits<long long>::min() && b == -1)) {
+      return std::nullopt;
+    }
+    return op == IntOp::Div ? a / b : a % b;
+  }
+  return std::nullopt;
+}
+
+bool nodle::types::same_term(const TmP &a, const TmP &b) {
+  if (a == b) {
+    return true;
+  }
+  if (a == nullptr || b == nullptr || a->node.index() != b->node.index() ||
+      !same_data(*a, *b)) {
+    return false;
+  }
+  Children xs = children(*a), ys = children(*b);
+  for (std::size_t i = 0; i < xs.size(); i++) {
+    if (!same_term(xs[i].term, ys[i].term)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool nodle::types::mentions(const TmP &term, std::size_t index) {
+  if (term == nullptr) {
+    return false;
+  }
+  if (const auto *var = term->as<core::Var>()) {
+    return var->index == index;
+  }
+  for (const Child &child : children(*term)) {
+    if (mentions(child.term, index + child.binds)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string nodle::types::to_string(const TmP &term,
+                                    std::vector<std::string> names) {
+  return Printer(std::move(names)).print(term);
+}

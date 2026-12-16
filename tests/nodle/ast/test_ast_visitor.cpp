@@ -27,7 +27,6 @@ struct RecordingVisitor : public Visitor {
   // clang-format on
 
   NODLE_RECORD(EInteger)
-  NODLE_RECORD(EFloat)
   NODLE_RECORD(EBool)
   NODLE_RECORD(Var)
   NODLE_RECORD(ETuple)
@@ -115,7 +114,6 @@ TEST_F(AstVisitor, EveryNodeDispatchesToItsOwnVisitThroughNode) {
   };
 
   add(std::make_unique<EInteger>(loc(), 1), "EInteger");
-  add(std::make_unique<EFloat>(loc(), 1.5), "EFloat");
   add(std::make_unique<EBool>(loc(), true), "EBool");
   add(std::make_unique<Var>(loc(), "x"), "Var");
   add(std::make_unique<ETuple>(loc(), vec_ptr<Expression>{}, loc()), "ETuple");
@@ -157,7 +155,7 @@ TEST_F(AstVisitor, EveryNodeDispatchesToItsOwnVisitThroughNode) {
 
   add(std::make_unique<Program>(loc()), "Program");
 
-  ASSERT_EQ(cases.size(), 35u);
+  ASSERT_EQ(cases.size(), 33u);
   for (const auto &[node, name] : cases) {
     RecordingVisitor visitor;
     node->accept(visitor);

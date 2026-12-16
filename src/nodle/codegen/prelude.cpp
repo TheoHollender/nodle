@@ -10,7 +10,6 @@ const char *nodle_prelude = R"(
 // ---- Built-in functions of Nodle ----
 
 void print(long long value) { std::cout << value; }
-void print(double value) { std::cout << value; }
 void print(bool value) { std::cout << (value ? "true" : "false"); }
 
 template <typename... Items> void print(const std::tuple<Items...> &tuple) {

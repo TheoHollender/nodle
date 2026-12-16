@@ -35,7 +35,6 @@ protected:
 
 TEST_F(CppTypesOfExpressions, PrimitiveNamesBecomeCppTypes) {
   EXPECT_EQ(cpp_type(*var("int")), "long long");
-  EXPECT_EQ(cpp_type(*var("float")), "double");
   EXPECT_EQ(cpp_type(*var("bool")), "bool");
 }
 
@@ -46,13 +45,13 @@ TEST_F(CppTypesOfExpressions, ClassNamesAreKept) {
 TEST_F(CppTypesOfExpressions, TuplesBecomeStdTuples) {
   vec_ptr<Expression> inner;
   inner.push_back(var("bool"));
-  inner.push_back(var("float"));
+  inner.push_back(var("Point"));
   vec_ptr<Expression> outer;
   outer.push_back(var("int"));
   outer.push_back(std::make_unique<ETuple>(loc(), std::move(inner), loc()));
 
   EXPECT_EQ(cpp_type(ETuple(loc(), std::move(outer), loc())),
-            "std::tuple<long long, std::tuple<bool, double>>");
+            "std::tuple<long long, std::tuple<bool, Point>>");
 }
 
 TEST_F(CppTypesOfExpressions, DependentTypesAreNotCompiled) {

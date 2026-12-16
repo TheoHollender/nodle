@@ -18,17 +18,6 @@ void AstIndex::prepareCache(const Node *node) {
 uint32_t AstIndex::indexOf(const Node *node) { return id_of.at(node); }
 const Node *AstIndex::nodeOf(uint32_t index) { return node_of.at(index); }
 
-// Types
-void AstIndex::visit(const TInteger &node) { (void)node; }
-void AstIndex::visit(const TFloat &node) { (void)node; }
-void AstIndex::visit(const TBoolean &node) { (void)node; }
-void AstIndex::visit(const TNamed &node) { (void)node; }
-void AstIndex::visit(const TTuple &node) {
-  for (auto &subtype : node.values) {
-    prepareCache(subtype.get());
-  }
-}
-
 // Expressions
 void AstIndex::visit(const EInteger &node) { (void)node; }
 void AstIndex::visit(const EFloat &node) { (void)node; }
@@ -60,14 +49,36 @@ void AstIndex::visit(const Call &node) {
   }
 }
 
-// Propositions and proofs
-void AstIndex::visit(const PExp &node) { prepareCache(node.exp.get()); }
-void AstIndex::visit(const PFollows &node) {
+void AstIndex::visit(const Follows &node) {
   prepareCache(node.e0.get());
   for (const auto &arg : node.args) {
     prepareCache(arg.get());
   }
 }
+void AstIndex::visit(const Forall &node) {
+  for (const auto &binder : node.binders) {
+    prepareCache(binder.get());
+  }
+  prepareCache(node.body.get());
+}
+void AstIndex::visit(const Exists &node) {
+  for (const auto &binder : node.binders) {
+    prepareCache(binder.get());
+  }
+  prepareCache(node.body.get());
+}
+void AstIndex::visit(const Lambda &node) {
+  for (const auto &param : node.params) {
+    prepareCache(param.get());
+  }
+  prepareCache(node.body.get());
+}
+void AstIndex::visit(const Annotation &node) {
+  prepareCache(node.exp.get());
+  prepareCache(node.type.get());
+}
+
+// Proofs
 void AstIndex::visit(const Use &node) {
   for (const auto &arg : node.args) {
     prepareCache(arg.get());

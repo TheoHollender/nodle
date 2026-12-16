@@ -26,11 +26,6 @@ struct RecordingVisitor : public Visitor {
   void visit(const T &) override{visited.push_back(#T); }
   // clang-format on
 
-  NODLE_RECORD(TInteger)
-  NODLE_RECORD(TFloat)
-  NODLE_RECORD(TBoolean)
-  NODLE_RECORD(TTuple)
-  NODLE_RECORD(TNamed)
   NODLE_RECORD(EInteger)
   NODLE_RECORD(EFloat)
   NODLE_RECORD(EBool)
@@ -42,8 +37,11 @@ struct RecordingVisitor : public Visitor {
   NODLE_RECORD(If)
   NODLE_RECORD(FieldAccess)
   NODLE_RECORD(Call)
-  NODLE_RECORD(PExp)
-  NODLE_RECORD(PFollows)
+  NODLE_RECORD(Follows)
+  NODLE_RECORD(Forall)
+  NODLE_RECORD(Exists)
+  NODLE_RECORD(Lambda)
+  NODLE_RECORD(Annotation)
   NODLE_RECORD(Use)
   NODLE_RECORD(Param)
   NODLE_RECORD(Function)
@@ -89,7 +87,12 @@ protected:
     return std::make_unique<Var>(loc(), "x");
   }
   std::unique_ptr<Type> type() const {
-    return std::make_unique<TInteger>(loc());
+    return std::make_unique<Var>(loc(), "int");
+  }
+  Params binders() const {
+    Params params;
+    params.push_back(std::make_unique<Param>(loc(), "x", type()));
+    return params;
   }
 };
 
@@ -98,9 +101,8 @@ protected:
 TEST(AstVisitorTypes, VisitorAndBaseNodesAreAbstract) {
   static_assert(std::is_abstract_v<Visitor>);
   static_assert(std::is_abstract_v<Node>);
-  static_assert(std::is_abstract_v<Type>);
   static_assert(std::is_abstract_v<Expression>);
-  static_assert(std::is_abstract_v<Proposition>);
+  static_assert(std::is_same_v<Type, Expression>);
   static_assert(std::is_abstract_v<Member>);
   static_assert(std::is_abstract_v<Declaration>);
 }
@@ -110,12 +112,6 @@ TEST_F(AstVisitor, EveryNodeDispatchesToItsOwnVisitThroughNode) {
   auto add = [&](std::unique_ptr<Node> node, std::string name) {
     cases.emplace_back(std::move(node), std::move(name));
   };
-
-  add(std::make_unique<TInteger>(loc()), "TInteger");
-  add(std::make_unique<TFloat>(loc()), "TFloat");
-  add(std::make_unique<TBoolean>(loc()), "TBoolean");
-  add(std::make_unique<TTuple>(loc(), vec_ptr<Type>{}, loc()), "TTuple");
-  add(std::make_unique<TNamed>(loc(), "C"), "TNamed");
 
   add(std::make_unique<EInteger>(loc(), 1), "EInteger");
   add(std::make_unique<EFloat>(loc(), 1.5), "EFloat");
@@ -128,19 +124,22 @@ TEST_F(AstVisitor, EveryNodeDispatchesToItsOwnVisitThroughNode) {
   add(std::make_unique<If>(loc(), expr(), expr(), expr()), "If");
   add(std::make_unique<FieldAccess>(expr(), loc(), "f"), "FieldAccess");
   add(std::make_unique<Call>(expr(), vec_ptr<Expression>{}, loc()), "Call");
+  add(std::make_unique<Follows>(expr(), "p", vec_ptr<Expression>{}, loc()),
+      "Follows");
+  add(std::make_unique<Forall>(loc(), binders(), expr()), "Forall");
+  add(Forall::arrow(type(), type()), "Forall");
+  add(std::make_unique<Exists>(loc(), binders(), expr()), "Exists");
+  add(std::make_unique<Lambda>(loc(), binders(), expr()), "Lambda");
+  add(std::make_unique<Annotation>(loc(), expr(), type(), loc()), "Annotation");
 
-  add(std::make_unique<PExp>(expr()), "PExp");
-  add(std::make_unique<PFollows>(expr(), "p", vec_ptr<Expression>{}, loc()),
-      "PFollows");
   add(std::make_unique<Use>(loc(), "l", vec_ptr<Expression>{}, loc()), "Use");
 
   add(std::make_unique<Param>(loc(), "x", type()), "Param");
+  add(std::make_unique<Param>(type()), "Param");
   add(std::make_unique<Function>(loc()), "Function");
 
-  add(std::make_unique<SuchThat>(loc(), std::make_unique<PExp>(expr())),
-      "SuchThat");
-  add(std::make_unique<Prove>(loc(), std::make_unique<PExp>(expr()), Proof{}),
-      "Prove");
+  add(std::make_unique<SuchThat>(loc(), expr()), "SuchThat");
+  add(std::make_unique<Prove>(loc(), expr(), Proof{}), "Prove");
   add(std::make_unique<ValDecl>(loc(), "x", type()), "ValDecl");
   add(std::make_unique<ValDef>(loc(), "x", type(), expr()), "ValDef");
   add(std::make_unique<Method>(Function(loc())), "Method");
@@ -166,8 +165,9 @@ TEST_F(AstVisitor, EveryNodeDispatchesToItsOwnVisitThroughNode) {
 
 TEST_F(AstVisitor, NodesDispatchThroughTheirHierarchyBase) {
   std::unique_ptr<Expression> e = std::make_unique<EInteger>(loc(), 1);
-  std::unique_ptr<Type> t = std::make_unique<TNamed>(loc(), "C");
-  std::unique_ptr<Proposition> p = std::make_unique<PExp>(expr());
+  std::unique_ptr<Type> t = Forall::arrow(type(), type());
+  std::unique_ptr<Expression> p =
+      std::make_unique<Follows>(expr(), "p", vec_ptr<Expression>{}, loc());
   std::unique_ptr<Member> m = std::make_unique<ValDecl>(loc(), "x", type());
   std::unique_ptr<Declaration> d = std::make_unique<ClassDecl>(loc());
 
@@ -179,8 +179,8 @@ TEST_F(AstVisitor, NodesDispatchThroughTheirHierarchyBase) {
   d->accept(visitor);
 
   EXPECT_EQ(visitor.visited,
-            (std::vector<std::string>{"EInteger", "TNamed", "PExp", "ValDecl",
-                                      "ClassDecl"}));
+            (std::vector<std::string>{"EInteger", "Forall", "Follows",
+                                      "ValDecl", "ClassDecl"}));
 }
 
 TEST_F(AstVisitor, ChildrenDispatchOnTheirRuntimeType) {

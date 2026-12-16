@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "nodle/ast/default_visitor.hpp"
+#include "nodle/codegen/program.hpp"
 
 using namespace nodle::ast;
 
@@ -53,6 +54,45 @@ std::string float_literal(double value) {
   return looks_like_an_integer ? text + ".0" : text;
 }
 
+class TypeTranslator : public DefaultVisitor {
+public:
+  std::string translate(const Type &type) {
+    type.accept(*this);
+    return std::move(result_);
+  }
+
+  void visit(const Var &node) override {
+    if (node.name == "int") {
+      result_ = "long long";
+    } else if (node.name == "float") {
+      result_ = "double";
+    } else if (node.name == "bool") {
+      result_ = "bool";
+    } else {
+      result_ = node.name;
+    }
+  }
+
+  void visit(const ETuple &node) override {
+    std::string list;
+    for (const auto &value : node.values) {
+      if (!list.empty()) {
+        list += ", ";
+      }
+      list += TypeTranslator().translate(*value);
+    }
+    result_ = "std::tuple<" + list + ">";
+  }
+
+  void visit_other(const Node &node) override {
+    throw nodle::codegen::CodegenError(node.source_location,
+                                       "dependent types are not compiled");
+  }
+
+private:
+  std::string result_;
+};
+
 class Translator : public DefaultVisitor {
 public:
   std::string translate(const Node &node) {
@@ -69,17 +109,6 @@ public:
       list += translate(*node);
     }
     return list;
-  }
-
-  // ==== Types ====
-
-  void visit(const TInteger &) override { result_ = "long long"; }
-  void visit(const TFloat &) override { result_ = "double"; }
-  void visit(const TBoolean &) override { result_ = "bool"; }
-  void visit(const TNamed &node) override { result_ = node.name; }
-
-  void visit(const TTuple &node) override {
-    result_ = "std::tuple<" + translate_all(node.values) + ">";
   }
 
   // ==== Expressions ====
@@ -126,24 +155,39 @@ public:
     result_ = translate(*node.object) + "(" + translate_all(node.args) + ")";
   }
 
+  void visit(const Annotation &node) override {
+    result_ = translate(*node.exp);
+  }
+
+  void visit(const Follows &node) override { not_compiled(node, "`follows`"); }
+  void visit(const Forall &node) override { not_compiled(node, "`forall`"); }
+  void visit(const Exists &node) override { not_compiled(node, "`exists`"); }
+  void visit(const Lambda &node) override { not_compiled(node, "`fun`"); }
+
   // ==== Parameters ====
 
   void visit(const Param &node) override {
-    result_ = translate(*node.type) + " " + node.name;
+    result_ = TypeTranslator().translate(*node.type) + " " + node.name;
   }
 
   void visit_other(const Node &) override {
-    throw std::logic_error("not a type, an expression or a parameter");
+    throw std::logic_error("not an expression or a parameter");
   }
 
 private:
   std::string result_;
+
+  [[noreturn]] static void not_compiled(const Node &node,
+                                        const std::string &construct) {
+    throw nodle::codegen::CodegenError(node.source_location,
+                                       construct + " is not compiled");
+  }
 };
 
 } // namespace
 
 std::string nodle::codegen::cpp_type(const Type &type) {
-  return Translator().translate(type);
+  return TypeTranslator().translate(type);
 }
 
 std::string nodle::codegen::cpp_expression(const Expression &expression) {

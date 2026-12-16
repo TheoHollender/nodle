@@ -43,7 +43,8 @@ TEST_F(DefaultVisitorTest, OverriddenVisitsAreCalled) {
 TEST_F(DefaultVisitorTest, OtherNodesGoToVisitOther) {
   IntegerVisitor visitor;
   EBool boolean(loc(), true);
-  TInteger type(loc());
+  Annotation type(loc(), std::make_unique<Var>(loc(), "x"),
+                  std::make_unique<Var>(loc(), "int"), loc());
   Program program(loc());
 
   boolean.accept(visitor);

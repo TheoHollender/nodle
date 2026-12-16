@@ -33,47 +33,32 @@ struct Node {
   io::SourceLocation source_location;
 };
 
-// Type
-struct Type : public Node {
-  using Node::Node;
-};
-
-struct TInteger : public Type {
-  using Type::Type;
-
-  void accept(Visitor &visitor) const override { visitor.visit(*this); }
-};
-struct TFloat : public Type {
-  using Type::Type;
-
-  void accept(Visitor &visitor) const override { visitor.visit(*this); }
-};
-struct TBoolean : public Type {
-  using Type::Type;
-
-  void accept(Visitor &visitor) const override { visitor.visit(*this); }
-};
-struct TTuple : public Type {
-  TTuple(io::SourceLocation lparen, vec_ptr<Type> values,
-         io::SourceLocation rparen)
-      : Type(lparen | rparen), values(std::move(values)) {}
-  vec_ptr<Type> values;
-
-  void accept(Visitor &visitor) const override { visitor.visit(*this); }
-};
-
-struct TNamed : public Type {
-  TNamed(io::SourceLocation tok, std::string name)
-      : Type(std::move(tok)), name(std::move(name)) {}
-  std::string name;
-
-  void accept(Visitor &visitor) const override { visitor.visit(*this); }
-};
-
 // Expression
 struct Expression : public Node {
   using Node::Node;
 };
+
+using Type = Expression;
+
+// Binder
+struct Param : public Node {
+  Param(io::SourceLocation name_tok, std::string name,
+        std::unique_ptr<Type> type)
+      : Node(name_tok | type->source_location), name(std::move(name)),
+        type(std::move(type)) {}
+
+  explicit Param(std::unique_ptr<Type> type)
+      : Node(type->source_location), type(std::move(type)) {}
+
+  std::string name;
+  std::unique_ptr<Type> type;
+
+  bool is_anonymous() const { return name.empty(); }
+
+  void accept(Visitor &visitor) const override { visitor.visit(*this); }
+};
+
+using Params = vec_ptr<Param>;
 
 struct EInteger : public Expression {
   EInteger(io::SourceLocation tok, long long value)
@@ -192,27 +177,73 @@ struct Call : public Expression {
   void accept(Visitor &visitor) const override { visitor.visit(*this); }
 };
 
-// Proposition
-struct Proposition : public Node {
-  using Node::Node;
-};
-
-struct PExp : public Proposition {
-  explicit PExp(std::unique_ptr<Expression> exp)
-      : Proposition(exp->source_location), exp(std::move(exp)) {}
-  std::unique_ptr<Expression> exp;
-
-  void accept(Visitor &visitor) const override { visitor.visit(*this); }
-};
-
-struct PFollows : public Proposition {
-  PFollows(std::unique_ptr<Expression> e0, std::string property,
-           vec_ptr<Expression> args, io::SourceLocation end)
-      : Proposition(e0->source_location | end), e0(std::move(e0)),
+struct Follows : public Expression {
+  Follows(std::unique_ptr<Expression> e0, std::string property,
+          vec_ptr<Expression> args, io::SourceLocation end)
+      : Expression(e0->source_location | end), e0(std::move(e0)),
         property(std::move(property)), args(std::move(args)) {}
   std::unique_ptr<Expression> e0;
   std::string property;
   vec_ptr<Expression> args;
+
+  void accept(Visitor &visitor) const override { visitor.visit(*this); }
+};
+
+struct Forall : public Expression {
+  Forall(io::SourceLocation forall_tok, Params binders,
+         std::unique_ptr<Expression> body)
+      : Expression(forall_tok | body->source_location),
+        binders(std::move(binders)), body(std::move(body)) {}
+
+  static std::unique_ptr<Forall> arrow(std::unique_ptr<Type> domain,
+                                       std::unique_ptr<Expression> codomain) {
+    io::SourceLocation start = domain->source_location;
+    Params binders;
+    binders.push_back(std::make_unique<Param>(std::move(domain)));
+    return std::make_unique<Forall>(std::move(start), std::move(binders),
+                                    std::move(codomain));
+  }
+
+  bool is_arrow() const {
+    return binders.size() == 1 && binders.front() != nullptr &&
+           binders.front()->is_anonymous();
+  }
+
+  Params binders;
+  std::unique_ptr<Expression> body;
+
+  void accept(Visitor &visitor) const override { visitor.visit(*this); }
+};
+
+struct Exists : public Expression {
+  Exists(io::SourceLocation exists_tok, Params binders,
+         std::unique_ptr<Expression> body)
+      : Expression(exists_tok | body->source_location),
+        binders(std::move(binders)), body(std::move(body)) {}
+  Params binders;
+  std::unique_ptr<Expression> body;
+
+  void accept(Visitor &visitor) const override { visitor.visit(*this); }
+};
+
+struct Lambda : public Expression {
+  Lambda(io::SourceLocation fun_tok, Params params,
+         std::unique_ptr<Expression> body)
+      : Expression(fun_tok | body->source_location), params(std::move(params)),
+        body(std::move(body)) {}
+  Params params;
+  std::unique_ptr<Expression> body;
+
+  void accept(Visitor &visitor) const override { visitor.visit(*this); }
+};
+
+struct Annotation : public Expression {
+  Annotation(io::SourceLocation lparen, std::unique_ptr<Expression> exp,
+             std::unique_ptr<Type> type, io::SourceLocation rparen)
+      : Expression(lparen | rparen), exp(std::move(exp)),
+        type(std::move(type)) {}
+  std::unique_ptr<Expression> exp;
+  std::unique_ptr<Type> type;
 
   void accept(Visitor &visitor) const override { visitor.visit(*this); }
 };
@@ -231,19 +262,6 @@ struct Use : public Node {
 using Proof = vec_ptr<Use>;
 
 // Function
-struct Param : public Node {
-  Param(io::SourceLocation name_tok, std::string name,
-        std::unique_ptr<Type> type)
-      : Node(name_tok | type->source_location), name(std::move(name)),
-        type(std::move(type)) {}
-  std::string name;
-  std::unique_ptr<Type> type;
-
-  void accept(Visitor &visitor) const override { visitor.visit(*this); }
-};
-
-using Params = vec_ptr<Param>;
-
 struct Function : public Node {
   using Node::Node;
   std::string name;
@@ -252,7 +270,7 @@ struct Function : public Node {
   std::unique_ptr<Expression> body;
 
   bool is_override = false;
-  vec_ptr<Proposition> conditions;
+  vec_ptr<Expression> conditions;
   std::optional<Proof> equivalence;
 
   void accept(Visitor &visitor) const override { visitor.visit(*this); }
@@ -264,19 +282,19 @@ struct Member : public Node {
 };
 
 struct SuchThat : public Member {
-  SuchThat(io::SourceLocation such_tok, std::unique_ptr<Proposition> prop)
+  SuchThat(io::SourceLocation such_tok, std::unique_ptr<Expression> prop)
       : Member(such_tok | prop->source_location), prop(std::move(prop)) {}
-  std::unique_ptr<Proposition> prop;
+  std::unique_ptr<Expression> prop;
 
   void accept(Visitor &visitor) const override { visitor.visit(*this); }
 };
 struct Prove : public Member {
-  Prove(io::SourceLocation prove_tok, std::unique_ptr<Proposition> goal,
+  Prove(io::SourceLocation prove_tok, std::unique_ptr<Expression> goal,
         Proof proof)
       : Member(prove_tok | (proof.empty() ? goal->source_location
                                           : proof.back()->source_location)),
         goal(std::move(goal)), proof(std::move(proof)) {}
-  std::unique_ptr<Proposition> goal;
+  std::unique_ptr<Expression> goal;
   Proof proof;
 
   void accept(Visitor &visitor) const override { visitor.visit(*this); }

@@ -18,13 +18,6 @@ public:
   uint32_t indexOf(const Node *node);
   const Node *nodeOf(uint32_t index);
 
-  // Types
-  void visit(const TInteger &node) override;
-  void visit(const TFloat &node) override;
-  void visit(const TBoolean &node) override;
-  void visit(const TTuple &node) override;
-  void visit(const TNamed &node) override;
-
   // Expressions
   void visit(const EInteger &node) override;
   void visit(const EFloat &node) override;
@@ -37,10 +30,13 @@ public:
   void visit(const If &node) override;
   void visit(const FieldAccess &node) override;
   void visit(const Call &node) override;
+  void visit(const Follows &node) override;
+  void visit(const Forall &node) override;
+  void visit(const Exists &node) override;
+  void visit(const Lambda &node) override;
+  void visit(const Annotation &node) override;
 
-  // Propositions and proofs
-  void visit(const PExp &node) override;
-  void visit(const PFollows &node) override;
+  // Proofs
   void visit(const Use &node) override;
 
   // Functions

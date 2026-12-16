@@ -485,18 +485,28 @@ private:
     return fn;
   }
 
-  // `succ(n)` and `toInt(n)`, or null for any other call.
+  // `succ(n)`, `toInt(n)` and `println(v)`, or null for any other call.
+  // `println` is left to the checker, which knows the type of `v`; a program
+  // may define its own instead.
   TmP builtin_call(const ast::Call &call) {
     const ast::Var *fn = called_global(call);
-    if (fn == nullptr || (fn->name != "succ" && fn->name != "toInt")) {
+    if (fn == nullptr) {
       return nullptr;
     }
-    if (call.args.size() != 1) {
-      throw ElabError(call.source_location,
-                      "`" + fn->name + "` takes one argument");
+    bool nat = fn->name == "succ" || fn->name == "toInt";
+    bool print = fn->name == "println" && globals_.count("println") == 0;
+    if (!nat && !print) {
+      return nullptr;
     }
-    return nat_function(fn->name, term(*call.args.front()),
-                        call.source_location);
+    const io::SourceLocation &loc = call.source_location;
+    if (call.args.size() != 1) {
+      throw ElabError(loc, "`" + fn->name + "` takes one argument");
+    }
+    TmP arg = term(*call.args.front());
+    if (print) {
+      return make(core::App{make(core::Global{"println"}, loc), arg}, loc);
+    }
+    return nat_function(fn->name, arg, loc);
   }
 
   TmP nat_function(const std::string &name, TmP n,

@@ -77,3 +77,14 @@ TEST(DiagnosticPrinter, ThePrintedLocationNamesTheFile) {
   std::string error = to_string({Severity::Error, loc(9, 3), "message"});
   EXPECT_NE(error.find("prog.nodle:1:10"), std::string::npos);
 }
+
+TEST(DiagnosticPrinter, TheNotesFollowTheLocation) {
+  SourceLocation foo = loc(9, 3);
+  Diagnostics diagnostics;
+  diagnostics.error(foo, "goal not established: P",
+                    {"note: in this context:", "    x: int"});
+
+  EXPECT_EQ(to_string(diagnostics.all()[0]),
+            "error: goal not established: P\n" + foo.as_debug_string() +
+                "\nnote: in this context:\n    x: int\n");
+}

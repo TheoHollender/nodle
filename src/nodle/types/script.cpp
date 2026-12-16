@@ -130,12 +130,21 @@ public:
     }
 
     Script script = *script_of(entry);
-    for (const auto &use : *script.uses) {
-      step(*use);
-    }
-    TmP body = checker_.prove(ctx_, goal_);
-    if (body == nullptr) {
-      fail(*script.goal, "goal not established: " + checker_.show(ctx_, goal_));
+    TmP body;
+    // A failure from here on shows the facts known at that point.
+    try {
+      for (const auto &use : *script.uses) {
+        step(*use);
+      }
+      body = checker_.prove(ctx_, goal_);
+      if (body == nullptr) {
+        fail(*script.goal,
+             "goal not established: " + checker_.show(ctx_, goal_));
+      }
+    } catch (const KernelError &err) {
+      throw ProofError(err.location, err.what(), context());
+    } catch (const ElabError &err) {
+      throw ProofError(err.location, err.what(), context());
     }
 
     for (auto it = steps_.rbegin(); it != steps_.rend(); ++it) {
@@ -202,6 +211,23 @@ private:
              "inv" + std::to_string(i - values + 1));
       }
     }
+  }
+
+  // What is known: each variable and fact of the context with its type, then
+  // the goal, as the notes of a diagnostic.
+  std::vector<std::string> context() {
+    std::vector<std::string> lines;
+    if (ctx_.level() == 0) {
+      lines.push_back("note: the context is empty");
+    } else {
+      lines.push_back("note: in this context:");
+      for (std::size_t level = 0; level < ctx_.level(); level++) {
+        lines.push_back("    " + ctx_.names[level] + ": " +
+                        checker_.show(ctx_, ctx_.types[level]));
+      }
+    }
+    lines.push_back("note: the goal is " + checker_.show(ctx_, goal_));
+    return lines;
   }
 
   // The variable at `level`, as a term in the current context.
@@ -435,6 +461,9 @@ ProofStats check_proofs(const Environment &env, Globals &globals,
           stats.z3_proofs_by_file[entry.location.file().get()]++;
         }
       }
+    } catch (const ProofError &err) {
+      diagnostics.error(err.location.value_or(entry.location), err.what(),
+                        err.context);
     } catch (const KernelError &err) {
       diagnostics.error(err.location.value_or(entry.location), err.what());
     } catch (const ElabError &err) {

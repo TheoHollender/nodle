@@ -59,6 +59,15 @@ ValP j_motive_type(const ValP &type, const ValP &from) {
 
 } // namespace
 
+// ==== Built-ins ====
+
+void nodle::types::add_builtins(Globals &globals) {
+  // Π(A: Type). A -> int
+  TmP type = make(core::Pi{"A", make(core::Universe{}),
+                           make(core::Pi{"value", var(0), make(core::Int{})})});
+  globals["builtin.println"] = {type, nullptr, false};
+}
+
 // ==== Context ====
 
 Ctx Ctx::bind(std::string name, ValP type) const {
@@ -372,6 +381,12 @@ Typed Checker::infer_lambda(const Ctx &ctx, const core::Lam &node,
 
 Typed Checker::infer_application(const Ctx &ctx, const core::App &node,
                                  const TmP &term) {
+  // The elaborator leaves `println(v)` as a call to a global `println` that
+  // only exists in the source.
+  if (const auto *g = node.fn->as<core::Global>();
+      g != nullptr && g->name == "println" && globals_.count("println") == 0) {
+    return infer_println(ctx, node.arg, term);
+  }
   Typed fn = infer(ctx, node.fn);
   const auto *p = fn.type->as<val::Pi>();
   if (p == nullptr) {
@@ -473,6 +488,42 @@ Typed Checker::infer_projection(const Ctx &ctx, const core::ProjS &node,
     return {make(core::Fst{result}, loc), first_type(type)};
   }
   return {result, type};
+}
+
+Typed Checker::infer_println(const Ctx &ctx, const TmP &value,
+                             const TmP &term) {
+  Typed v = infer(ctx, value);
+  if (!printable(v.type)) {
+    fail(term->location, "cannot print a value of type " + show(ctx, v.type));
+  }
+  TmP println = make(core::Global{"builtin.println"}, term->location);
+  TmP type = norm_.quote(ctx.level(), v.type);
+  return {
+      make(core::App{make(core::App{println, type}), v.term}, term->location),
+      integer()};
+}
+
+bool Checker::printable(const ValP &type) {
+  if (is(type, Ctor::Int) || is(type, Ctor::Bool)) {
+    return true;
+  }
+  // A refinement is printed as its value, which is all the C++ keeps.
+  if (const auto *s = type->as<val::Sigma>()) {
+    return printable(s->fst_type);
+  }
+  std::optional<std::size_t> length = tuple_length(type);
+  if (!length) {
+    return false;
+  }
+  ValP values = (*args_of(type, Ctor::And))[1];
+  for (std::size_t i = 1; i < *length; i++) {
+    const auto &both = *args_of(values, Ctor::And);
+    if (!printable(both[0])) {
+      return false;
+    }
+    values = both[1];
+  }
+  return printable(values);
 }
 
 std::optional<std::size_t> Checker::tuple_length(const ValP &type) {

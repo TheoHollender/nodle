@@ -5,9 +5,10 @@
 
 namespace nodle::types {
 
-void Diagnostics::error(io::SourceLocation location, std::string message) {
-  diagnostics_.push_back(
-      {Severity::Error, std::move(location), std::move(message)});
+void Diagnostics::error(io::SourceLocation location, std::string message,
+                        std::vector<std::string> notes) {
+  diagnostics_.push_back({Severity::Error, std::move(location),
+                          std::move(message), std::move(notes)});
 }
 
 void Diagnostics::warning(io::SourceLocation location, std::string message) {
@@ -28,8 +29,12 @@ bool Diagnostics::has_errors() const { return error_count() > 0; }
 std::string to_string(const Diagnostic &diagnostic) {
   std::string severity =
       diagnostic.severity == Severity::Error ? "error" : "warning";
-  return severity + ": " + diagnostic.message + "\n" +
-         diagnostic.location.as_debug_string() + "\n";
+  std::string result = severity + ": " + diagnostic.message + "\n" +
+                       diagnostic.location.as_debug_string() + "\n";
+  for (const std::string &note : diagnostic.notes) {
+    result += note + "\n";
+  }
+  return result;
 }
 
 } // namespace nodle::types

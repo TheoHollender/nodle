@@ -1,7 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
+#include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "nodle/io/file.hpp"
 #include "nodle/types/check.hpp"
@@ -10,6 +14,18 @@
 #include "nodle/types/smt.hpp"
 
 namespace nodle::types {
+
+/**
+ * A proof script that fails at one of its steps or at its goal. `context`
+ * shows what was known there: one line per fact, then the goal.
+ */
+struct ProofError : public TypeError {
+  ProofError(std::optional<io::SourceLocation> location,
+             const std::string &message, std::vector<std::string> context)
+      : TypeError(std::move(location), message), context(std::move(context)) {}
+
+  std::vector<std::string> context;
+};
 
 /**
  * `globals` with the body of every class visible. Proofs are checked against
@@ -42,7 +58,8 @@ Globals unfold_classes(const Environment &env, const Globals &globals);
  * with `globals`, where classes are opaque as in the source, and the term is
  * checked with `unfolded`, from `unfold_classes`.
  *
- * @throws KernelError, or ElabError for an argument that does not elaborate.
+ * @throws ProofError when a step or the goal fails once the parameters are
+ * bound, KernelError otherwise.
  */
 CheckedGlobal prove_lemma(const GlobalEntry &entry, const Environment &env,
                           const Globals &globals, const Globals &unfolded,

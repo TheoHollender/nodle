@@ -411,3 +411,53 @@ TEST_F(Script, TheBodyOfAnOverrideIsChecked) {
   EXPECT_EQ(messages(), Messages{"expected int, got bool"});
   EXPECT_EQ(diagnostics_.all()[0].location.text(), "true");
 }
+
+// ---- What a failing proof shows ------------------------------------------
+
+TEST_F(Script, AGoalThatIsNotEstablishedShowsTheContext) {
+  check_source("lemma ZeroIsNeutral(y: int):\n"
+               "    prove (0 + y == y) with proof\n"
+               "        use z3()\n" +
+               sum_override("    use ZeroIsNeutral(y)\n"));
+
+  ASSERT_EQ(diagnostics_.all().size(), 1u);
+  EXPECT_EQ(diagnostics_.all()[0].notes,
+            (std::vector<std::string>{
+                "note: in this context:",
+                "    x: int",
+                "    y: int",
+                "    p1: Eq(int, x, 0)",
+                "    h1: Eq(int, (0 + y), y)",
+                "note: the goal is Eq(int, (x + y), y)",
+            }));
+}
+
+TEST_F(Script, AMissingPreconditionShowsTheContextBeforeTheUse) {
+  check_source(le_trans + le_trans_four("        use LeTrans(a, b, c);\n"
+                                        "        use LeTrans(a, b, d)\n"));
+
+  ASSERT_EQ(diagnostics_.all().size(), 1u);
+  EXPECT_EQ(diagnostics_.all()[0].notes, (std::vector<std::string>{
+                                             "note: in this context:",
+                                             "    a: int",
+                                             "    b: int",
+                                             "    c: int",
+                                             "    d: int",
+                                             "    p1: Le(a, b)",
+                                             "    p2: Le(b, c)",
+                                             "    p3: Le(c, d)",
+                                             "    h1: Le(a, c)",
+                                             "note: the goal is Le(a, d)",
+                                         }));
+}
+
+TEST_F(Script, AnEmptyContextIsSaid) {
+  check_source("lemma L():\n"
+               "    prove (0 <= 1) with proof\n"
+               "        use Nope()\n");
+
+  ASSERT_EQ(diagnostics_.all().size(), 1u);
+  EXPECT_EQ(diagnostics_.all()[0].notes,
+            (std::vector<std::string>{"note: the context is empty",
+                                      "note: the goal is Le(0, 1)"}));
+}

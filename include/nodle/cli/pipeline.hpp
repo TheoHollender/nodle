@@ -1,5 +1,6 @@
 #pragma once
 
+#include <iostream>
 #include <vector>
 
 #include "nodle/cli/runner.hpp"
@@ -16,11 +17,18 @@ namespace nodle::cli {
  * that file. Every parsed program stays alive until all the `on_finish` calls
  * have returned, so runners may keep references to programs of earlier files.
  *
+ * A file that does not lex or parse is reported to `err` with its location,
+ * and the other files still go through the stages, so that every syntax error
+ * is reported. No `on_finish` is called then, since later stages may need the
+ * files that failed.
+ *
  * @param files the source files, in command-line order
  * @param runners the runners, in the order they must be called
- * @return whether every runner's `on_finish` returned true.
+ * @param err where syntax errors are printed
+ * @return whether every file parsed and every runner's `on_finish` returned
+ * true.
  */
 bool run_pipeline(const std::vector<io::SourceFile::Ptr> &files,
-                  const Runners &runners);
+                  const Runners &runners, std::ostream &err = std::cerr);
 
 } // namespace nodle::cli

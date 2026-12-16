@@ -742,16 +742,12 @@ rules::ParseResult<Params> params(ParserContextPtr ptr) {
 std::unique_ptr<nodle::ast::Program>
 nodle::parser::Parser::parse(nodle::parser::ParserContextPtr context) {
   if (context->remaining() == 0) {
-    throw std::runtime_error("Empty program, unhandled.");
+    throw context->unexpected();
   }
 
   auto result = program_rule.parse(context);
-  if (!result.has_value()) {
-    throw std::runtime_error("Error on first token.");
-  }
-
-  if (context->remaining() != 0) {
-    throw std::runtime_error("Some tokens remain.");
+  if (!result.has_value() || context->remaining() != 0) {
+    throw context->unexpected();
   }
 
   return std::move(*result);

@@ -60,11 +60,6 @@ bool is_axiom(const ast::LemmaDecl &lemma, Diagnostics &diagnostics) {
 std::optional<std::pair<std::string, GlobalKind>>
 declared_name(const ast::Declaration &decl, Diagnostics &diagnostics) {
   if (const auto *fn = dynamic_cast<const ast::FunctionDecl *>(&decl)) {
-    if (fn->fn.is_override) {
-      diagnostics.warning(decl.source_location,
-                          "override of `" + fn->fn.name + "` is not checked");
-      return std::nullopt;
-    }
     return std::pair{fn->fn.name, GlobalKind::Definition};
   }
   if (const auto *cls = dynamic_cast<const ast::ClassDecl *>(&decl)) {
@@ -90,11 +85,16 @@ declared_name(const ast::Declaration &decl, Diagnostics &diagnostics) {
 
 void Environment::add(const std::vector<const ast::Program *> &programs,
                       Diagnostics &diagnostics) {
-  // Pass 1: the names. A duplicate is left out of the later passes.
+  // Pass 1: the names. A duplicate is left out of the later passes. An
+  // override adds no name: it refers to the function it overrides.
   std::vector<const ast::Declaration *> declared;
+  std::vector<const ast::FunctionDecl *> overrides;
   for (const ast::Program *program : programs) {
     for (const auto &decl : program->decls) {
-      if (declare(*decl, diagnostics)) {
+      if (const auto *fn = dynamic_cast<const ast::FunctionDecl *>(decl.get());
+          fn != nullptr && fn->fn.is_override) {
+        overrides.push_back(fn);
+      } else if (declare(*decl, diagnostics)) {
         declared.push_back(decl.get());
       }
     }
@@ -112,6 +112,33 @@ void Environment::add(const std::vector<const ast::Program *> &programs,
     if (dynamic_cast<const ast::ClassDecl *>(decl) == nullptr) {
       define(*decl, diagnostics);
     }
+  }
+  for (const ast::FunctionDecl *decl : overrides) {
+    define_override(*decl, diagnostics);
+  }
+}
+
+void Environment::define_override(const ast::FunctionDecl &decl,
+                                  Diagnostics &diagnostics) {
+  const ast::Function &fn = decl.fn;
+  const io::SourceLocation &loc = decl.source_location;
+  auto it = names_.find(fn.name);
+  if (it == names_.end() || it->second != GlobalKind::Definition) {
+    diagnostics.error(loc, "`override` of `" + fn.name +
+                               "`, which is not a function");
+    return;
+  }
+  try {
+    std::string name =
+        fn.name + ".override." + std::to_string(++overrides_[fn.name]);
+    push({std::move(name), GlobalKind::Lemma,
+          Elaborator(names_).equivalence(fn), nullptr, loc, false, nullptr,
+          nullptr, nullptr, &fn});
+  } catch (const Unchecked &err) {
+    diagnostics.warning(err.location, "override of `" + fn.name +
+                                          "` is not checked: " + err.what());
+  } catch (const ElabError &err) {
+    diagnostics.error(err.location, err.what());
   }
 }
 
@@ -154,9 +181,15 @@ void Environment::define_class(const ast::ClassDecl &decl,
                                Diagnostics &diagnostics) {
   try {
     for (NamedDefinition &global : Elaborator(names_).class_declaration(decl)) {
-      push({std::move(global.name), global.kind, std::move(global.type),
-            std::move(global.value), decl.source_location,
-            global.sees_class_body});
+      if (global.proof != nullptr) {
+        push({std::move(global.name), global.kind, std::move(global.type),
+              nullptr, global.proof->source_location, false, nullptr,
+              global.proof, &decl});
+      } else {
+        push({std::move(global.name), global.kind, std::move(global.type),
+              std::move(global.value), decl.source_location,
+              global.sees_class_body});
+      }
     }
   } catch (const Unchecked &err) {
     diagnostics.warning(err.location,

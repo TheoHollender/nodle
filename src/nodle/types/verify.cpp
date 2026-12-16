@@ -28,6 +28,7 @@ Globals with_class_body(const Globals &globals, const GlobalEntry &entry) {
 
 Globals verify(const Environment &env, Diagnostics &diagnostics) {
   Globals globals;
+  add_builtins(globals);
 
   // 1. The types.
   for (const GlobalEntry &entry : env.globals()) {

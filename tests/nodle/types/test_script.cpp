@@ -35,7 +35,10 @@ protected:
   std::vector<std::unique_ptr<nodle::ast::Program>> programs_;
 
   // Checks `sources` together, as files on the command line.
-  void check_sources(const std::vector<std::string> &sources) {
+  ProofStats stats_;
+
+  void check_sources(const std::vector<std::string> &sources,
+                     unsigned rlimit = Smt::default_rlimit) {
     std::vector<const nodle::ast::Program *> programs;
     for (std::size_t i = 0; i < sources.size(); i++) {
       auto file = SourceFile::from_string(
@@ -47,7 +50,7 @@ protected:
     }
     env_.add(programs, diagnostics_);
     globals_ = verify(env_, diagnostics_);
-    check_proofs(env_, globals_, diagnostics_);
+    stats_ = check_proofs(env_, globals_, diagnostics_, rlimit);
   }
 
   void check_source(const std::string &source) { check_sources({source}); }
@@ -177,7 +180,72 @@ TEST_F(Script, ALemmaCannotUseItself) {
   EXPECT_EQ(messages(), Messages{"circular proof: Bad -> Bad"});
 }
 
-TEST_F(Script, AProofWithZ3IsNotCheckedYet) {
+TEST_F(Script, Z3ProvesTheGoalFromTheHypotheses) {
+  check_source("lemma LeTrans(a: int, b: int, c: int):\n"
+               "    such that (a <= b)\n"
+               "    such that (b <= c)\n"
+               "    prove (a <= c) with proof\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_EQ(to_string(globals_["LeTrans"].value),
+            "(fun (a: int) => (fun (b: int) => (fun (c: int) => (fun (p1: "
+            "Le(a, b)) => (fun (p2: Le(b, c)) => (let h1: Le(a, c) = "
+            "Oracle(Le(a, c)) in h1))))))");
+  EXPECT_EQ(stats_.z3_proofs(*env_.find("LeTrans")->location.file()), 1u);
+}
+
+TEST_F(Script, Z3UsesTheFactsOfTheUsesBeforeIt) {
+  // a * c <= b * c needs (b - a) * c >= 0, which z3 does not find alone.
+  check_source("lemma MulNonneg(a: int, b: int):\n"
+               "    such that (a >= 0)\n"
+               "    such that (b >= 0)\n"
+               "    prove (a * b >= 0) with proof\n"
+               "        use axiom()\n"
+               "lemma MulRightMono(a: int, b: int, c: int):\n"
+               "    such that (b - a >= 0)\n"
+               "    such that (c >= 0)\n"
+               "    prove (a * c <= b * c) with proof\n"
+               "        use MulNonneg(b - a, c);\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["MulRightMono"].value, nullptr);
+}
+
+TEST_F(Script, AFalseGoalGetsACounterexample) {
+  check_source("lemma L(a: int):\n"
+               "    such that (a + 1 == 3)\n"
+               "    prove (a == 3) with proof\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{"z3 could not prove Eq(int, a, 3): "
+                                 "counterexample a = 2"});
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "use z3()");
+  EXPECT_EQ(globals_["L"].value, nullptr);
+}
+
+TEST_F(Script, Z3TakesNoArgument) {
+  check_source("lemma L(a: int):\n"
+               "    prove (a <= a) with proof\n"
+               "        use z3(a)\n");
+
+  EXPECT_EQ(messages(), Messages{"`use z3()` takes no argument"});
+}
+
+TEST_F(Script, Z3CanGiveUp) {
+  check_sources({"lemma L(n: int):\n"
+                 "    such that (n >= 1)\n"
+                 "    prove (n * n * n >= n) with proof\n"
+                 "        use z3()\n"},
+                /*rlimit=*/1);
+
+  ASSERT_EQ(messages().size(), 1u);
+  EXPECT_EQ(messages()[0].rfind("z3 gave up on Le(n, ", 0), 0u)
+      << messages()[0];
+}
+
+TEST_F(Script, TheStatementOfAZ3LemmaIsUsable) {
   check_source("lemma LeRefl(a: int):\n"
                "    prove (a <= a) with proof\n"
                "        use z3()\n"
@@ -185,13 +253,9 @@ TEST_F(Script, AProofWithZ3IsNotCheckedYet) {
                "    prove (a <= a) with proof\n"
                "        use LeRefl(a)\n");
 
-  ASSERT_EQ(diagnostics_.all().size(), 1u);
-  EXPECT_EQ(diagnostics_.all()[0].severity, Severity::Warning);
-  EXPECT_EQ(diagnostics_.all()[0].location.text(), "use z3()");
-  EXPECT_EQ(messages(),
-            Messages{"z3 is not available yet: lemma `LeRefl` is not checked"});
-  // Its statement is still usable.
+  EXPECT_EQ(messages(), Messages{});
   EXPECT_NE(globals_["Uses"].value, nullptr);
+  EXPECT_EQ(stats_.z3_proofs(*env_.find("LeRefl")->location.file()), 1u);
 }
 
 TEST_F(Script, AnEqualityGoalIsProvedByComputation) {
@@ -202,4 +266,198 @@ TEST_F(Script, AnEqualityGoalIsProvedByComputation) {
                           "        use LeTrans(a, 1, 2)\n");
 
   EXPECT_EQ(messages(), Messages{});
+}
+
+// ---- `prove` members of classes ----------------------------------------
+
+// `such that` clauses order the fields; `proof` proves x <= z from them.
+std::string sorted(const std::string &proof) {
+  return "class Sorted(x: int, y: int, z: int):\n"
+         "    val sum: int = x + y + z\n"
+         "    such that (x <= y)\n"
+         "    such that (y <= z)\n"
+         "    prove (x <= z) with proof\n" +
+         proof;
+}
+
+TEST_F(Script, AProveMemberUsesTheInvariantsOfItsClass) {
+  check_source(le_trans + sorted("        use LeTrans(x, y, z)\n"));
+
+  EXPECT_EQ(messages(), Messages{});
+  ASSERT_EQ(globals_.count("Sorted.prove.1"), 1u);
+  EXPECT_EQ(to_string(globals_["Sorted.prove.1"].type),
+            "(forall (self: Sorted). Le(Sorted.x(self), Sorted.z(self)))");
+  EXPECT_NE(globals_["Sorted.prove.1"].value, nullptr);
+}
+
+TEST_F(Script, AProveMemberCanUseZ3) {
+  check_source(sorted("        use z3()\n"));
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["Sorted.prove.1"].value, nullptr);
+}
+
+TEST_F(Script, AProveMemberSeesTheOtherMembers) {
+  check_source("class Sorted(x: int, y: int):\n"
+               "    val sum: int = x + y\n"
+               "    such that (0 <= x)\n"
+               "    such that (x <= y)\n"
+               "    prove (y <= sum) with proof\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["Sorted.prove.1"].value, nullptr);
+}
+
+TEST_F(Script, AProveMemberWithoutTheFactsIsAnError) {
+  check_source(le_trans + "class Pair(x: int, y: int):\n"
+                          "    such that (x <= y)\n"
+                          "    prove (y <= x) with proof\n"
+                          "        use LeTrans(y, x, y)\n");
+
+  ASSERT_EQ(messages().size(), 1u);
+  EXPECT_EQ(messages()[0].rfind("missing precondition ", 0), 0u)
+      << messages()[0];
+  EXPECT_EQ(globals_["Pair.prove.1"].value, nullptr);
+}
+
+TEST_F(Script, AProveMemberCannotAssumeAnAxiom) {
+  check_source(sorted("        use axiom()\n"));
+
+  EXPECT_EQ(messages(),
+            Messages{"`use axiom()` is only allowed as the whole proof of a "
+                     "lemma"});
+}
+
+TEST_F(Script, ALemmaCanUseTheFieldsOfAClassParameter) {
+  // The fact `p.x <= 2` has the normal form `Le(Fst(p), 2)`.
+  check_source(le_trans + "class P(x: int):\n"
+                          "    val y: int = x\n"
+                          "lemma L(p: P):\n"
+                          "    such that (p.x <= 1)\n"
+                          "    such that (1 <= 2)\n"
+                          "    prove (p.x <= 2) with proof\n"
+                          "        use LeTrans(p.x, 1, 2)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["L"].value, nullptr);
+}
+
+// ---- Equivalence proofs of overrides ------------------------------------
+
+// `sum` and an override of it for x == 0, whose equivalence is `proof`.
+std::string sum_override(const std::string &proof) {
+  return "def sum(x: int, y: int): int = x + y\n"
+         "override def sum(x: int, y: int): int =\n"
+         "    such that (x == 0)\n"
+         "    y\n"
+         "prove equivalence\n" +
+         proof;
+}
+
+TEST_F(Script, AnEquivalenceIsProvedUnderTheConditionsOfTheOverride) {
+  check_source(sum_override("    use z3()\n"));
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["sum.override.1"].value, nullptr);
+}
+
+TEST_F(Script, AnEquivalenceUsesLemmas) {
+  // `sum(x, y)` unfolds to `x + y`, which AddZero gives from x == 0.
+  check_source("lemma AddZero(x: int, y: int):\n"
+               "    such that (x == 0)\n"
+               "    prove (x + y == y) with proof\n"
+               "        use z3()\n" +
+               sum_override("    use AddZero(x, y)\n"));
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["sum.override.1"].value, nullptr);
+}
+
+TEST_F(Script, AnEquivalenceThatDoesNotFollowIsAnError) {
+  check_source("lemma ZeroIsNeutral(y: int):\n"
+               "    prove (0 + y == y) with proof\n"
+               "        use z3()\n" +
+               sum_override("    use ZeroIsNeutral(y)\n"));
+
+  ASSERT_EQ(messages().size(), 1u);
+  EXPECT_EQ(messages()[0].rfind("goal not established: Eq(int, ", 0), 0u)
+      << messages()[0];
+  // At the body of the override.
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "y");
+}
+
+TEST_F(Script, AWrongOverrideIsAnError) {
+  check_source("def sum(x: int, y: int): int = x + y\n"
+               "override def sum(x: int, y: int): int =\n"
+               "    such that (x == 0)\n"
+               "    x + 1\n"
+               "prove equivalence\n"
+               "    use z3()\n");
+
+  ASSERT_EQ(messages().size(), 1u);
+  EXPECT_EQ(messages()[0].rfind("z3 could not prove Eq(int, ", 0), 0u)
+      << messages()[0];
+}
+
+TEST_F(Script, TheBodyOfAnOverrideIsChecked) {
+  check_source("def sum(x: int, y: int): int = x + y\n"
+               "override def sum(x: int, y: int): int =\n"
+               "    such that (x == 0)\n"
+               "    true\n"
+               "prove equivalence\n"
+               "    use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{"expected int, got bool"});
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "true");
+}
+
+// ---- What a failing proof shows ------------------------------------------
+
+TEST_F(Script, AGoalThatIsNotEstablishedShowsTheContext) {
+  check_source("lemma ZeroIsNeutral(y: int):\n"
+               "    prove (0 + y == y) with proof\n"
+               "        use z3()\n" +
+               sum_override("    use ZeroIsNeutral(y)\n"));
+
+  ASSERT_EQ(diagnostics_.all().size(), 1u);
+  EXPECT_EQ(diagnostics_.all()[0].notes,
+            (std::vector<std::string>{
+                "note: in this context:",
+                "    x: int",
+                "    y: int",
+                "    p1: Eq(int, x, 0)",
+                "    h1: Eq(int, (0 + y), y)",
+                "note: the goal is Eq(int, (x + y), y)",
+            }));
+}
+
+TEST_F(Script, AMissingPreconditionShowsTheContextBeforeTheUse) {
+  check_source(le_trans + le_trans_four("        use LeTrans(a, b, c);\n"
+                                        "        use LeTrans(a, b, d)\n"));
+
+  ASSERT_EQ(diagnostics_.all().size(), 1u);
+  EXPECT_EQ(diagnostics_.all()[0].notes, (std::vector<std::string>{
+                                             "note: in this context:",
+                                             "    a: int",
+                                             "    b: int",
+                                             "    c: int",
+                                             "    d: int",
+                                             "    p1: Le(a, b)",
+                                             "    p2: Le(b, c)",
+                                             "    p3: Le(c, d)",
+                                             "    h1: Le(a, c)",
+                                             "note: the goal is Le(a, d)",
+                                         }));
+}
+
+TEST_F(Script, AnEmptyContextIsSaid) {
+  check_source("lemma L():\n"
+               "    prove (0 <= 1) with proof\n"
+               "        use Nope()\n");
+
+  ASSERT_EQ(diagnostics_.all().size(), 1u);
+  EXPECT_EQ(diagnostics_.all()[0].notes,
+            (std::vector<std::string>{"note: the context is empty",
+                                      "note: the goal is Le(0, 1)"}));
 }

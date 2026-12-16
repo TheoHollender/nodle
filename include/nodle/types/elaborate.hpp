@@ -42,6 +42,9 @@ struct NamedDefinition {
   // take apart the `Sigma` that `C` stands for, so they are checked with `C`
   // unfolded. Every other global sees `C` as opaque.
   bool sees_class_body = false;
+  // For the lemma of a `prove` member: the member, whose proof gives the
+  // value.
+  const ast::Prove *proof = nullptr;
 };
 
 /**
@@ -77,17 +80,36 @@ public:
   TmP lemma(const ast::LemmaDecl &decl);
 
   /**
+   * What `override def f(params): R = such that (c1) ... body` must prove:
+   * `Π params. Π (p1: c1) ... f(params) == body`, at type `R`. Its `such that`
+   * clauses are hypotheses, as in a lemma, so they may hold of several
+   * parameters together.
+   */
+  TmP equivalence(const ast::Function &fn);
+
+  /**
    * The globals of a class `C`, in this order: `C` itself, the `Sigma` of its
    * fields (parameters, then `val`s without initializer, then `such that`
    * proofs); the constructor `C.mk`; one projection `C.f` per value field;
-   * then `C.v` per `val` with initializer and `C.m` per method, both taking
+   * then `C.v` per `val` with initializer and `C.m` per method; then the
+   * lemma `C.prove.k : Π(self: C). goal` per `prove` member, with no value:
+   * its proof is checked with the lemmas. All but `C` and `C.mk` take
    * `self: C` first.
    */
   std::vector<NamedDefinition> class_declaration(const ast::ClassDecl &decl);
 
+  /**
+   * From now on, terms are elaborated as in the members of `decl`: a member
+   * `m` is `C.m self`, where `self` must be in the scope.
+   */
+  void enter_class(const ast::ClassDecl &decl);
+
 private:
   const GlobalNames &globals_;
   std::vector<std::string> scope_;
+  // Set by `enter_class`.
+  std::string class_name_;
+  std::vector<std::string> class_members_;
 };
 
 } // namespace nodle::types

@@ -79,8 +79,8 @@ public:
         return ParseResult<return_type>::NoMatch();
       }
 
-      // TODO raise an exception more cleanly with source location.
-      throw std::runtime_error("");
+      // The first rule consumed tokens, so no other alternative can match.
+      throw ctx->unexpected();
     }
 
     return ParseResult<return_type>::Match(

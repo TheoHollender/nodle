@@ -151,3 +151,31 @@ TEST_F(Verify, AStatementThatIsNotATypeIsAnError) {
   EXPECT_EQ(messages(), Messages{"expected Type, got int"});
   EXPECT_EQ(globals_.count("L"), 0u);
 }
+
+// ---- Built-in functions ---------------------------------------------------
+
+TEST_F(Verify, PrintlnTakesAnyPrintableValue) {
+  verify_source("def a(): int = println(42)\n"
+                "def b(): int = println(true)\n"
+                "def c(): int = println((1, (true, 2)))\n"
+                "def d(x: int): int = such that (x > 0) println(x)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_EQ(to_string(globals_["a"].value), "builtin.println(int, 42)");
+}
+
+TEST_F(Verify, PrintlnRejectsAValueItCannotPrint) {
+  verify_source("class P(x: int):\n"
+                "    val y: int = x\n"
+                "def f(p: P): int = println(p)\n");
+
+  EXPECT_EQ(messages(), Messages{"cannot print a value of type P"});
+}
+
+TEST_F(Verify, AProgramMayDefineItsOwnPrintln) {
+  verify_source("def println(x: int): int = x + 1\n"
+                "def two(): int = println(1)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_EQ(value_of("two"), "2");
+}

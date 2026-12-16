@@ -189,9 +189,7 @@ TEST_F(EnvironmentTest, AxiomMustBeTheWholeProof) {
   EXPECT_EQ(env_.axiom_count(*files_[0]), 0u);
 }
 
-// ==== Declarations that are not checked ====
-
-TEST_F(EnvironmentTest, AnOverrideIsNotCheckedAndIsNotADuplicate) {
+TEST_F(EnvironmentTest, AnOverrideIsALemmaAndNotADuplicate) {
   file("prog.nodle", "def sum(x: int, y: int): int = x + y\n"
                      "override def sum(x: int, y: int): int =\n"
                      "  such that (x == 0)\n"
@@ -200,10 +198,30 @@ TEST_F(EnvironmentTest, AnOverrideIsNotCheckedAndIsNotADuplicate) {
                      "  use ZeroIsNeutral(y)");
   check();
 
-  EXPECT_EQ(messages(), Messages{"warning: override of `sum` is not checked"});
+  EXPECT_EQ(messages(), Messages{});
   EXPECT_EQ(to_string(env_.find("sum")->value),
             "(fun (x: int) => (fun (y: int) => (x + y)))");
+  const GlobalEntry *lemma = env_.find("sum.override.1");
+  ASSERT_NE(lemma, nullptr);
+  EXPECT_EQ(lemma->kind, GlobalKind::Lemma);
+  EXPECT_EQ(to_string(lemma->type),
+            "(forall (x: int). (forall (y: int). ((x == 0) -> "
+            "Eq(int, sum(x, y), y))))");
 }
+
+TEST_F(EnvironmentTest, AnOverrideNeedsAFunction) {
+  file("prog.nodle", "override def sum(x: int, y: int): int =\n"
+                     "  such that (x == 0)\n"
+                     "  y\n"
+                     "prove equivalence\n"
+                     "  use z3()");
+  check();
+
+  EXPECT_EQ(messages(),
+            Messages{"error: `override` of `sum`, which is not a function"});
+}
+
+// ==== Declarations that are not checked ====
 
 TEST_F(EnvironmentTest, AGraphIsNotChecked) {
   auto file = SourceFile::from_string("prog.nodle", "graph G");

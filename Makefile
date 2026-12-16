@@ -6,8 +6,12 @@ PREFIX   ?= /usr/local
 
 CXX      ?= g++
 CXXFLAGS ?= -std=c++20 -O2 -Wall -Wextra -Wpedantic
-CPPFLAGS += -Iinclude -MMD -MP
 LDFLAGS  ?=
+
+# z3: prefer pkg-config, fall back to plain -l flags.
+Z3_CFLAGS := $(shell pkg-config --cflags z3 2>/dev/null)
+Z3_LIBS   := $(or $(shell pkg-config --libs z3 2>/dev/null),-lz3)
+CPPFLAGS += -Iinclude -MMD -MP $(Z3_CFLAGS)
 
 ifdef DEBUG
 CXXFLAGS := -std=c++20 -O0 -g -Wall -Wextra -Wpedantic -fsanitize=address,undefined
@@ -36,7 +40,7 @@ all: $(BUILD)/$(TARGET) $(TEST_BIN)
 
 $(BUILD)/$(TARGET): $(MAIN_OBJ) $(LIB_OBJS)
 	@mkdir -p $(@D)
-	$(CXX) $^ $(LDFLAGS) -o $@
+	$(CXX) $^ $(LDFLAGS) $(Z3_LIBS) -o $@
 
 $(BUILD)/%.o: %.cpp
 	@mkdir -p $(@D)
@@ -47,7 +51,7 @@ $(BUILD)/$(TEST_DIR)/%.o: CPPFLAGS += $(GTEST_CFLAGS)
 
 $(TEST_BIN): $(TEST_OBJS) $(LIB_OBJS)
 	@mkdir -p $(@D)
-	$(CXX) $^ $(LDFLAGS) $(GTEST_LIBS) -o $@
+	$(CXX) $^ $(LDFLAGS) $(Z3_LIBS) $(GTEST_LIBS) -o $@
 
 test: $(TEST_BIN)
 	$(TEST_BIN)

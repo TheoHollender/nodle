@@ -485,18 +485,28 @@ private:
     return fn;
   }
 
-  // `succ(n)` and `toInt(n)`, or null for any other call.
+  // `succ(n)`, `toInt(n)` and `println(v)`, or null for any other call.
+  // `println` is left to the checker, which knows the type of `v`; a program
+  // may define its own instead.
   TmP builtin_call(const ast::Call &call) {
     const ast::Var *fn = called_global(call);
-    if (fn == nullptr || (fn->name != "succ" && fn->name != "toInt")) {
+    if (fn == nullptr) {
       return nullptr;
     }
-    if (call.args.size() != 1) {
-      throw ElabError(call.source_location,
-                      "`" + fn->name + "` takes one argument");
+    bool nat = fn->name == "succ" || fn->name == "toInt";
+    bool print = fn->name == "println" && globals_.count("println") == 0;
+    if (!nat && !print) {
+      return nullptr;
     }
-    return nat_function(fn->name, term(*call.args.front()),
-                        call.source_location);
+    const io::SourceLocation &loc = call.source_location;
+    if (call.args.size() != 1) {
+      throw ElabError(loc, "`" + fn->name + "` takes one argument");
+    }
+    TmP arg = term(*call.args.front());
+    if (print) {
+      return make(core::App{make(core::Global{"println"}, loc), arg}, loc);
+    }
+    return nat_function(fn->name, arg, loc);
   }
 
   TmP nat_function(const std::string &name, TmP n,
@@ -604,6 +614,7 @@ struct ClassMembers {
   std::vector<const ast::Expression *> invariants;
   std::vector<const ast::ValDef *> derived;
   std::vector<const ast::Function *> methods;
+  std::vector<const ast::Prove *> proofs;
 
   std::vector<std::string> names() const {
     std::vector<std::string> result;
@@ -639,6 +650,8 @@ ClassMembers class_members(const ast::ClassDecl &decl) {
       members.derived.push_back(derived);
     } else if (const auto *method = dynamic_cast<const ast::Method *>(m)) {
       members.methods.push_back(&method->fn);
+    } else if (const auto *prove = dynamic_cast<const ast::Prove *>(m)) {
+      members.proofs.push_back(prove);
     } else {
       throw Unchecked(m->source_location, "this class member is not checked");
     }
@@ -675,11 +688,20 @@ Elaborator::Elaborator(const GlobalNames &globals,
     : globals_(globals), scope_(std::move(scope)) {}
 
 TmP Elaborator::term(const ast::Expression &expression) {
-  return ElabVisitor(globals_, scope_).term(expression);
+  ElabVisitor visitor(globals_, scope_);
+  visitor.enter_class(class_name_, class_members_);
+  return visitor.term(expression);
 }
 
 TmP Elaborator::type(const ast::Type &type) {
-  return ElabVisitor(globals_, scope_).type(type);
+  ElabVisitor visitor(globals_, scope_);
+  visitor.enter_class(class_name_, class_members_);
+  return visitor.type(type);
+}
+
+void Elaborator::enter_class(const ast::ClassDecl &decl) {
+  class_name_ = decl.name;
+  class_members_ = class_members(decl).names();
 }
 
 Definition Elaborator::function(const ast::Function &fn) {
@@ -709,6 +731,30 @@ TmP Elaborator::lemma(const ast::LemmaDecl &decl) {
                    visitor.type(*statement.preconditions[i]));
   }
   TmP goal = visitor.type(*statement.goal);
+  return params.wrap<core::Pi>(hypotheses.wrap<core::Pi>(goal, loc), loc);
+}
+
+TmP Elaborator::equivalence(const ast::Function &fn) {
+  const io::SourceLocation &loc = fn.source_location;
+  ElabVisitor visitor(globals_, scope_);
+  Binders params(visitor, fn.params);
+  Binders hypotheses(visitor);
+  for (std::size_t i = 0; i < fn.conditions.size(); i++) {
+    hypotheses.add("p" + std::to_string(i + 1),
+                   visitor.type(*fn.conditions[i]));
+  }
+
+  // `f(params)`: parameter i is under the parameters after it and the
+  // hypotheses.
+  std::size_t count = fn.params.size(), skipped = fn.conditions.size();
+  TmP call = make(core::Global{fn.name}, loc);
+  for (std::size_t i = 0; i < count; i++) {
+    call = make(core::App{call, make(core::Var{count - 1 - i + skipped}, loc)},
+                loc);
+  }
+  TmP goal = make(
+      core::Eq{visitor.type(*fn.return_type), call, visitor.term(*fn.body)},
+      loc);
   return params.wrap<core::Pi>(hypotheses.wrap<core::Pi>(goal, loc), loc);
 }
 
@@ -775,6 +821,13 @@ Elaborator::class_declaration(const ast::ClassDecl &decl) {
   for (const auto *method : members.methods) {
     Definition fn = function_definition(visitor, *method);
     add_member(method->name, fn.type, fn.value, false);
+  }
+  for (std::size_t i = 0; i < members.proofs.size(); i++) {
+    const ast::Prove *prove = members.proofs[i];
+    result.push_back({name + ".prove." + std::to_string(i + 1),
+                      GlobalKind::Lemma,
+                      self.wrap<core::Pi>(visitor.type(*prove->goal), loc),
+                      nullptr, false, prove});
   }
   return result;
 }

@@ -14,6 +14,9 @@ struct Diagnostic {
   Severity severity;
   io::SourceLocation location;
   std::string message;
+  // Lines printed after the location, such as the facts known where a proof
+  // fails.
+  std::vector<std::string> notes = {};
 };
 
 /**
@@ -22,7 +25,8 @@ struct Diagnostic {
  */
 class Diagnostics {
 public:
-  void error(io::SourceLocation location, std::string message);
+  void error(io::SourceLocation location, std::string message,
+             std::vector<std::string> notes = {});
   void warning(io::SourceLocation location, std::string message);
 
   const std::vector<Diagnostic> &all() const;
@@ -35,7 +39,8 @@ private:
 
 /**
  * `error: <message>` or `warning: <message>` on one line, then the location
- * as `io::SourceLocation::as_debug_string` prints it.
+ * as `io::SourceLocation::as_debug_string` prints it, then each note on its own
+ * line.
  */
 std::string to_string(const Diagnostic &diagnostic);
 

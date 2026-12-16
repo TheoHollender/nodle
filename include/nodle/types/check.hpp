@@ -45,6 +45,16 @@ struct CheckedGlobal {
   TmP value;
 };
 
+/**
+ * The globals of the built-in functions, which `globals` must hold for terms
+ * that use them to check: `builtin.println : Π(A: Type). A -> int`, opaque.
+ *
+ * In the source, `println(v)` takes a value of any printable type: `int`,
+ * `bool`, a refinement of one, or a tuple of printable values. The checker
+ * reads it as `builtin.println T v`, where `T` is the type of `v`.
+ */
+void add_builtins(Globals &globals);
+
 // The parts of the checker that come from later steps.
 struct Tactics {
   // Proves `goal` when no hypothesis does, such as `arith`. Null on failure.
@@ -122,6 +132,9 @@ private:
   // The number of components of a tuple of type `type` (see `tuple_type`),
   // or empty if `type` is not a tuple type.
   std::optional<std::size_t> tuple_length(const ValP &type);
+  // `println(v)` from the source (see `add_builtins`).
+  Typed infer_println(const Ctx &ctx, const TmP &value, const TmP &term);
+  bool printable(const ValP &type);
   TmP check_lambda(const Ctx &ctx, const core::Lam &node, const TmP &term,
                    const ValP &expected);
 

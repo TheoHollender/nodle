@@ -4,6 +4,7 @@ namespace {
 
 const char *nodle_prelude = R"(
 
+#include <functional>
 #include <iostream>
 #include <tuple>
 

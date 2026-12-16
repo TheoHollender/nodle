@@ -155,7 +155,7 @@ TEST_F(AstVisitor, EveryNodeDispatchesToItsOwnVisitThroughNode) {
 
   add(std::make_unique<Program>(loc()), "Program");
 
-  ASSERT_EQ(cases.size(), 33u);
+  ASSERT_EQ(cases.size(), 34u);
   for (const auto &[node, name] : cases) {
     RecordingVisitor visitor;
     node->accept(visitor);

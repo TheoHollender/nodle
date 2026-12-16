@@ -60,7 +60,7 @@ TEST(ParserTypeErrors, MalformedTuples) {
 
 TEST(ParserType, KeywordTypesAreVariables) {
   EXPECT_EQ(type_of("int"), "int");
-  EXPECT_EQ(type_of("float"), "float");
+  EXPECT_THROW(type_of("float"), std::runtime_error);
   EXPECT_EQ(type_of("bool"), "bool");
   EXPECT_EQ(type_of("(int, bool)"), "(tuple int bool)");
 }

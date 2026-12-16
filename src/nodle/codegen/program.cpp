@@ -33,23 +33,39 @@ std::string indent(const std::string &text) {
   return indented;
 }
 
-std::string signature(const Function &fn) {
-  return cpp_type(*fn.return_type) + " " + fn.name + "(" +
-         cpp_parameters(fn.params) + ")";
+// Declarations that exist only for the proof system: they produce no code. An
+// axiom declaration joins this list when it is added to the AST.
+bool is_erased(const Declaration &decl) {
+  return dynamic_cast<const LemmaDecl *>(&decl) != nullptr ||
+         dynamic_cast<const PropertyDecl *>(&decl) != nullptr;
 }
 
-std::string definition(const std::string &signature, const Expression &body) {
-  return signature + " {\n  return " + cpp_expression(body) + ";\n}\n";
+// Class members that are proofs: `such that` invariants and `prove`
+// statements.
+bool is_erased(const Member &member) {
+  return dynamic_cast<const SuchThat *>(&member) != nullptr ||
+         dynamic_cast<const Prove *>(&member) != nullptr;
 }
 
-std::string translate_class(const ClassDecl &cls) {
+std::string signature(const Function &fn, const ClassNames &classes) {
+  return cpp_type(*fn.return_type, classes) + " " + fn.name + "(" +
+         cpp_parameters(fn.params, classes) + ")";
+}
+
+std::string definition(const std::string &signature, const Expression &body,
+                       const ClassNames &classes, bool inside_class) {
+  return signature + " {\n  return " +
+         cpp_expression(body, classes, inside_class) + ";\n}\n";
+}
+
+std::string translate_class(const ClassDecl &cls, const ClassNames &classes) {
   std::vector<std::string> fields;
   std::vector<std::string> initializers;
   std::string methods;
 
   auto add_field = [&](const Type &type, const std::string &name,
                        const std::string &value) {
-    fields.push_back(cpp_type(type) + " " + name + ";");
+    fields.push_back(cpp_type(type, classes) + " " + name + ";");
     initializers.push_back(name + "(" + value + ")");
   };
 
@@ -58,16 +74,20 @@ std::string translate_class(const ClassDecl &cls) {
   }
   for (const auto &member : cls.members) {
     if (auto *val = dynamic_cast<const ValDef *>(member.get())) {
-      add_field(*val->type, val->name, cpp_expression(*val->value));
+      add_field(*val->type, val->name,
+                cpp_expression(*val->value, classes, true));
     } else if (auto *method = dynamic_cast<const Method *>(member.get())) {
       if (!method->fn.is_override) {
-        methods += "\n" + definition(signature(method->fn) + " const",
-                                     *method->fn.body);
+        methods += "\n" + definition(signature(method->fn, classes) + " const",
+                                     *method->fn.body, classes, true);
       }
+    } else if (!is_erased(*member)) {
+      throw std::logic_error("unknown class member kind");
     }
   }
 
-  std::string constructor = cls.name + "(" + cpp_parameters(cls.params) + ")";
+  std::string constructor =
+      cls.name + "(" + cpp_parameters(cls.params, classes) + ")";
   if (!initializers.empty()) {
     constructor += " : " + join(initializers, ", ");
   }
@@ -93,20 +113,33 @@ std::string nodle::codegen::to_cpp(const Program &program) {
   std::string functions;
   bool has_main = false;
 
+  // first pass: a type may name a class declared later in the file
+  ClassNames class_names;
+  for (const auto &decl : program.decls) {
+    if (auto *cls = dynamic_cast<const ClassDecl *>(decl.get())) {
+      class_names.insert(cls->name);
+    }
+  }
+
   for (const auto &decl : program.decls) {
     if (auto *cls = dynamic_cast<const ClassDecl *>(decl.get())) {
       struct_declarations += "struct " + cls->name + ";\n";
-      classes += "\n" + translate_class(*cls);
+      classes += "\n" + translate_class(*cls, class_names);
     } else if (auto *fn = dynamic_cast<const FunctionDecl *>(decl.get())) {
+      // an override is an alternative definition, checked by its `prove
+      // equivalence`: the original definition is the code
       if (fn->fn.is_override) {
         continue;
       }
-      prototypes += signature(fn->fn) + ";\n";
-      functions += "\n" + definition(signature(fn->fn), *fn->fn.body);
+      prototypes += signature(fn->fn, class_names) + ";\n";
+      functions += "\n" + definition(signature(fn->fn, class_names),
+                                     *fn->fn.body, class_names, false);
       has_main |= fn->fn.name == "main" && fn->fn.params.empty();
     } else if (dynamic_cast<const GraphDecl *>(decl.get()) != nullptr) {
       throw CodegenError(decl->source_location,
                          "graphs are not supported by the C++ backend yet");
+    } else if (!is_erased(*decl)) {
+      throw std::logic_error("unknown declaration kind");
     }
   }
 

@@ -4,18 +4,16 @@
 #include <vector>
 
 #include "nodle/io/file.hpp"
-#include "nodle/lexer/lexer.hpp"
-#include "nodle/parser/parser.hpp"
 
 #include "nodle/cli/codegen.hpp"
 #include "nodle/cli/debug_lexer.hpp"
 #include "nodle/cli/debug_parser.hpp"
+#include "nodle/cli/pipeline.hpp"
 #include "nodle/cli/runner.hpp"
 
-std::vector<std::shared_ptr<nodle::cli::RunnerCLI>> runners = {
-    std::make_shared<nodle::cli::DebugLexerCLI>(),
-    std::make_shared<nodle::cli::DebugParserCLI>(),
-    std::make_shared<nodle::cli::CodegenCLI>()};
+nodle::cli::Runners runners = {std::make_shared<nodle::cli::DebugLexerCLI>(),
+                               std::make_shared<nodle::cli::DebugParserCLI>(),
+                               std::make_shared<nodle::cli::CodegenCLI>()};
 
 int main(int argc, char *argv[]) {
   argparse::ArgumentParser program("Nodle", "1.0.0");
@@ -56,34 +54,5 @@ int main(int argc, char *argv[]) {
     exit(1);
   }
 
-  nodle::lexer::Lexer lexer;
-  nodle::parser::Parser parser;
-
-  for (const nodle::io::SourceFile::Ptr &file : files) {
-    auto tokens = lexer.lex(file);
-
-    bool continue_pipeline = true;
-
-    for (auto &runner : runners) {
-      continue_pipeline &= runner->on_lexer(file, tokens);
-    }
-
-    if (!continue_pipeline) {
-      continue;
-    }
-
-    auto context =
-        std::make_shared<nodle::parser::ParserContext>(std::move(tokens));
-    auto program = parser.parse(context);
-
-    for (auto &runner : runners) {
-      continue_pipeline &= runner->on_parser(file, *program);
-    }
-
-    if (!continue_pipeline) {
-      continue;
-    }
-  }
-
-  return 0;
+  return nodle::cli::run_pipeline(files, runners) ? 0 : 1;
 }

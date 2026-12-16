@@ -36,7 +36,6 @@ void SourceAstPrinter::print_vecptr(const vec_ptr<T> &values) {
 // ==== Expressions ====
 
 void SourceAstPrinter::visit(const EInteger &) {}
-void SourceAstPrinter::visit(const EFloat &) {}
 void SourceAstPrinter::visit(const EBool &) {}
 void SourceAstPrinter::visit(const Var &) {}
 void SourceAstPrinter::visit(const ETuple &node) { print_vecptr(node.values); }

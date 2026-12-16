@@ -100,7 +100,6 @@ void PrettyPrinter::print(const Proof &proof) {
 // ==== Expressions ====
 
 void PrettyPrinter::visit(const EInteger &node) { out_ << node.value; }
-void PrettyPrinter::visit(const EFloat &node) { out_ << node.value; }
 void PrettyPrinter::visit(const EBool &node) {
   out_ << (node.value ? "true" : "false");
 }

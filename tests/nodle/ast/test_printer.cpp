@@ -94,7 +94,6 @@ TEST_F(AstPrinter, EveryBinaryOperatorUsesItsSourceSymbol) {
 TEST_F(AstPrinter, Literals) {
   EXPECT_EQ(to_string(EInteger(loc(), 42)), "42");
   EXPECT_EQ(to_string(EInteger(loc(), -7)), "-7");
-  EXPECT_EQ(to_string(EFloat(loc(), 1.5)), "1.5");
   EXPECT_EQ(to_string(EBool(loc(), true)), "true");
   EXPECT_EQ(to_string(EBool(loc(), false)), "false");
   EXPECT_EQ(to_string(Var(loc(), "x")), "x");
@@ -168,9 +167,9 @@ TEST_F(AstPrinter, TypesAreExpressions) {
 
   auto pair = std::make_unique<ETuple>(
       loc(), list<Type>(int_type(), var("bool")), loc());
-  auto values = list<Type>(std::move(pair), var("float"));
+  auto values = list<Type>(std::move(pair), var("Nat"));
   EXPECT_EQ(to_string(ETuple(loc(), std::move(values), loc())),
-            "((int, bool), float)");
+            "((int, bool), Nat)");
 
   EXPECT_EQ(to_string(Call(var("Vec"), list<Expression>(var("n")), loc())),
             "Vec(n)");

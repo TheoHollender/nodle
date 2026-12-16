@@ -4,7 +4,6 @@ namespace nodle::ast {
 
 // Expressions
 struct EInteger;
-struct EFloat;
 struct EBool;
 struct Var;
 struct ETuple;
@@ -53,7 +52,6 @@ struct Visitor {
 
   // Expressions
   virtual void visit(const EInteger &node) = 0;
-  virtual void visit(const EFloat &node) = 0;
   virtual void visit(const EBool &node) = 0;
   virtual void visit(const Var &node) = 0;
   virtual void visit(const ETuple &node) = 0;

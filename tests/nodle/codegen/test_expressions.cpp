@@ -47,14 +47,13 @@ SourceLocation loc() {
 
 TEST(CppTypes, Primitives) {
   EXPECT_EQ(type("int"), "long long");
-  EXPECT_EQ(type("float"), "double");
   EXPECT_EQ(type("bool"), "bool");
 }
 
 TEST(CppTypes, TuplesBecomeStdTuples) {
   EXPECT_EQ(type("(int, bool)"), "std::tuple<long long, bool>");
-  EXPECT_EQ(type("(int, (bool, float))"),
-            "std::tuple<long long, std::tuple<bool, double>>");
+  EXPECT_EQ(type("(int, (bool, Point))"),
+            "std::tuple<long long, std::tuple<bool, Point>>");
 }
 
 TEST(CppTypes, ClassesKeepTheirName) { EXPECT_EQ(type("Point"), "Point"); }
@@ -65,14 +64,6 @@ TEST(CppExpressions, IntegersAreLongLong) {
   EXPECT_EQ(expression("42"), "42LL");
   EXPECT_EQ(expression("0"), "0LL");
   EXPECT_EQ(cpp_expression(EInteger(loc(), -7)), "-7LL");
-}
-
-TEST(CppExpressions, FloatsAlwaysReadAsDoubles) {
-  EXPECT_EQ(expression("1.5"), "1.5");
-  EXPECT_EQ(expression("2.0"), "2.0");
-  EXPECT_EQ(expression("0.1"), "0.1");
-  EXPECT_EQ(cpp_expression(EFloat(loc(), -0.5)), "-0.5");
-  EXPECT_EQ(cpp_expression(EFloat(loc(), 1e20)), "1e+20");
 }
 
 TEST(CppExpressions, Booleans) {
@@ -127,6 +118,6 @@ TEST(CppExpressions, SelfIsTheCurrentObject) {
 TEST(CppParameters, TypeThenName) {
   EXPECT_EQ(parameters(""), "");
   EXPECT_EQ(parameters("x: int"), "long long x");
-  EXPECT_EQ(parameters("x: int, p: (bool, Point), z: float"),
-            "long long x, std::tuple<bool, Point> p, double z");
+  EXPECT_EQ(parameters("x: int, p: (bool, Point), z: bool"),
+            "long long x, std::tuple<bool, Point> p, bool z");
 }

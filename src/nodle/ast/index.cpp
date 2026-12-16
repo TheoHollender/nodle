@@ -20,7 +20,6 @@ const Node *AstIndex::nodeOf(uint32_t index) { return node_of.at(index); }
 
 // Expressions
 void AstIndex::visit(const EInteger &node) { (void)node; }
-void AstIndex::visit(const EFloat &node) { (void)node; }
 void AstIndex::visit(const EBool &node) { (void)node; }
 void AstIndex::visit(const Var &node) { (void)node; }
 void AstIndex::visit(const ETuple &node) {

@@ -68,14 +68,6 @@ struct EInteger : public Expression {
   void accept(Visitor &visitor) const override { visitor.visit(*this); }
 };
 
-struct EFloat : public Expression {
-  EFloat(io::SourceLocation tok, double value)
-      : Expression(std::move(tok)), value(value) {}
-  double value;
-
-  void accept(Visitor &visitor) const override { visitor.visit(*this); }
-};
-
 struct EBool : public Expression {
   EBool(io::SourceLocation tok, bool value)
       : Expression(std::move(tok)), value(value) {}

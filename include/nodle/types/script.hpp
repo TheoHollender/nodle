@@ -50,9 +50,27 @@ Globals unfold_classes(const Environment &env, const Globals &globals);
  * finds each precondition of `M` with `Checker::prove` (a hypothesis or a
  * part of one, up to conversion, or `Refl`); the result is bound as `hK`.
  * `use z3()` proves the current goal with `smt`, as an `Oracle` that lists
- * the hypotheses it used, also bound as `hK`. The goal must then be proved
- * like a precondition. The term is re-checked by the kernel at the end, which
- * replays each `Oracle`, so this construction is not trusted.
+ * the hypotheses it used, also bound as `hK`.
+ *
+ * The script keeps a list of goals and each step works on the first one,
+ * which closes once a hypothesis proves it like a precondition; a step with
+ * no goal left is an error. `use natprove(n)`, on a variable `n: Nat` or
+ * `n: int`, replaces the first goal by its cases, in this order: `zero`, at
+ * `n = 0`; `succ`, at `n + 1` from `0 <= n` (int only) and `ih`, the goal at
+ * `n`; for an int, `pred`, at `n - 1` from `n <= 0` and `ih`. The facts that
+ * mention `n` are restated at the value of `n` of each case, and are premises
+ * of `ih`; the old `n` and its facts stay in the context, renamed `n✝`. The
+ * proof is a `NatRec`, or an application of `builtin.int_induction`.
+ *
+ * `use rw(h, X)`, with `h: u == v`, adds the fact `X` with each `u` replaced
+ * by `v`, under the name of `X` if it is one, the old fact being renamed
+ * `X✝`. `use rw(h)` replaces the first goal by its rewrite the same way. The
+ * occurrences are found on normal forms, structurally; there must be one.
+ * Both proofs are a `J` on `h`.
+ *
+ * The goals left at the end must be proved like a precondition. The term is
+ * re-checked by the kernel at the end, which replays each `Oracle`, so this
+ * construction is not trusted.
  *
  * The statements of the lemmas used must be in `globals`. The script is read
  * with `globals`, where classes are opaque as in the source, and the term is

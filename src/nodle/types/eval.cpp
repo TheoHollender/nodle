@@ -271,6 +271,7 @@ ValP Normalizer::eval(const Env &env, const TmP &term) {
           [&](const core::CmpS &n) { return surface(n); },
           [&](const core::AndS &n) { return surface(n); },
           [&](const core::FieldS &n) { return surface(n); },
+          [&](const core::ProveS &n) { return surface(n); },
           [&](const core::ProjS &n) { return surface(n); },
       },
       term->node);

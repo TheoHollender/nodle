@@ -203,9 +203,28 @@ public:
       result_ = builtin;
       return;
     }
-    TmP fn = constructor(node);
+    // A constructor call leaves out the proofs of the invariants, which the
+    // checker finds.
+    if (TmP fn = constructor(node)) {
+      result_ = make(core::ProveS{apply(fn, node.args, node.source_location)},
+                     node.source_location);
+      return;
+    }
+    // So does a lemma call with the proofs of its `such that` clauses.
+    TmP call = apply(term(*node.object), node.args, node.source_location);
     result_ =
-        apply(fn ? fn : term(*node.object), node.args, node.source_location);
+        is_lemma(node) ? make(core::ProveS{call}, node.source_location) : call;
+  }
+
+  // Whether `call` calls a lemma or an axiom.
+  bool is_lemma(const ast::Call &call) const {
+    const ast::Var *fn = called_global(call);
+    if (fn == nullptr) {
+      return false;
+    }
+    auto it = globals_.find(fn->name);
+    return it != globals_.end() &&
+           (it->second == GlobalKind::Lemma || it->second == GlobalKind::Axiom);
   }
 
   // `x follows P(args)` is `P x args`.

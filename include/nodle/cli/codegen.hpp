@@ -16,9 +16,10 @@
 namespace nodle::cli {
 
 /**
- * `-Ec` and `-o`: translates each file to C++. Under `--check`, the C++ is
- * only emitted in `on_finish`, after the check of all files, and only if it
- * passed; `check` must then be called before this runner.
+ * `-Ec` and `-o`: translates the files of the command line into one C++ file,
+ * in `on_finish`. Under `--check`, only if the check of all files passed, and
+ * with the checked types, so that proofs are erased; `check` must then run
+ * before this runner.
  */
 struct CodegenCLI : public RunnerCLI {
 public:
@@ -29,13 +30,13 @@ private:
   std::shared_ptr<const CheckCLI> check_;
   bool print_cpp_ = false;
   std::optional<std::string> output_path_;
-  // The programs held back until the check has run.
-  std::vector<const nodle::ast::Program *> waiting_;
+  // The programs of the files, in command-line order.
+  std::vector<const nodle::ast::Program *> programs_;
 
   bool waits_for_check() const { return check_ && check_->enabled(); }
 
-  void emit(const nodle::ast::Program &program) const {
-    std::string code = translate(program);
+  void emit(const nodle::codegen::CheckedTypes *types) const {
+    std::string code = translate(types);
     if (print_cpp_) {
       std::cout << code;
     }
@@ -44,9 +45,9 @@ private:
     }
   }
 
-  static std::string translate(const nodle::ast::Program &program) {
+  std::string translate(const nodle::codegen::CheckedTypes *types) const {
     try {
-      return nodle::codegen::to_cpp(program);
+      return nodle::codegen::to_cpp(programs_, types);
     } catch (const nodle::codegen::CodegenError &err) {
       std::cerr << "error: " << err.what() << "\n"
                 << err.location.as_debug_string() << "\n";
@@ -76,33 +77,23 @@ public:
   bool post_argument_parser(argparse::ArgumentParser &parser) override {
     print_cpp_ = parser.get<bool>("-Ec");
     output_path_ = parser.present("-o");
-
-    auto files = parser.present<std::vector<std::string>>("files");
-    if (output_path_ && files && files->size() > 1) {
-      std::cerr << "error: option --output/-o takes a single input file\n";
-      std::exit(1);
-    }
     return true;
   };
 
   bool on_parser(const nodle::io::SourceFile::Ptr &,
                  const nodle::ast::Program &program) override {
-    if (!print_cpp_ && !output_path_) {
-      return true;
-    }
-    if (waits_for_check()) {
-      waiting_.push_back(&program);
-    } else {
-      emit(program);
-    }
+    programs_.push_back(&program);
     return true;
   }
 
   bool on_finish() override {
-    if (waits_for_check() && check_->passed()) {
-      for (const nodle::ast::Program *program : waiting_) {
-        emit(*program);
-      }
+    if ((!print_cpp_ && !output_path_) || programs_.empty()) {
+      return true;
+    }
+    if (!waits_for_check()) {
+      emit(nullptr);
+    } else if (check_->passed()) {
+      emit(check_->types());
     }
     return true;
   }

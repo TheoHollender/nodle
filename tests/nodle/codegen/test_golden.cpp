@@ -260,7 +260,8 @@ namespace nodle_program {
 
 struct SortedTuple;
 
-long long sum(long long x, long long y);
+long long sum_base(long long x, long long y);
+long long sum_override_1(long long x, long long y);
 
 struct SortedTuple {
   long long x;
@@ -271,8 +272,12 @@ struct SortedTuple {
   SortedTuple(long long x, long long y, long long z) : x(x), y(y), z(z), sum(((x + y) + z)) {}
 };
 
-long long sum(long long x, long long y) {
+long long sum_base(long long x, long long y) {
   return (x + y);
+}
+
+long long sum_override_1(long long x, long long y) {
+  return y;
 }
 
 } // namespace nodle_program

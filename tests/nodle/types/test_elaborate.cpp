@@ -176,7 +176,7 @@ TEST_F(Elaboration, FloatIsAnUnknownName) {
 
 TEST_F(Elaboration, ClassNameIsAGlobalAndACallBuildsARecord) {
   EXPECT_EQ(type(*var("Point")), "Point");
-  EXPECT_EQ(term(*call("Point", num(1), num(2))), "Point.mk(1, 2)");
+  EXPECT_EQ(term(*call("Point", num(1), num(2))), "Prove(Point.mk(1, 2))");
 }
 
 TEST_F(Elaboration, FieldsAndProjectionsAreLeftToTheChecker) {
@@ -581,7 +581,7 @@ TEST_F(ClassElaboration, MembersCallEachOtherWithSelf) {
 
 TEST_F(ClassElaboration, ConstructorCallUsesMk) {
   EXPECT_EQ(term(FieldAccess(call("Point", num(3), num(2)), loc(), "x")),
-            "Point.mk(3, 2).x");
+            "Prove(Point.mk(3, 2)).x");
 }
 
 TEST_F(ClassElaboration, InvariantInlinesAMethod) {

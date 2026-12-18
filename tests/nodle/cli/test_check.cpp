@@ -144,3 +144,26 @@ TEST_F(CheckRun, WithoutCheckTheCppIsPrintedAsBefore) {
   EXPECT_TRUE(run({"-Ec"}, {recursive}));
   EXPECT_TRUE(contains(out_.str(), "long long f(long long x)"));
 }
+
+TEST_F(CheckRun, AllFilesMakeOneCppFile) {
+  EXPECT_TRUE(run({"--check", "-Ec"}, {lib, prog}));
+  const std::string out = out_.str();
+  EXPECT_EQ(out.find("// Generated"), out.rfind("// Generated")) << out;
+  EXPECT_TRUE(contains(out, "from lib.nodle, prog.nodle.")) << out;
+}
+
+TEST_F(CheckRun, WithoutCheckAllFilesMakeOneCppFileToo) {
+  EXPECT_TRUE(run({"-Ec"}, {lib, prog}));
+  const std::string out = out_.str();
+  EXPECT_EQ(out.find("// Generated"), out.rfind("// Generated")) << out;
+}
+
+TEST_F(CheckRun, ACheckedProofParameterIsErased) {
+  const SourceFile::Ptr proof = SourceFile::from_string(
+      "proof.nodle", "lemma L35():\n"
+                     "  prove (3 <= 5) with proof use z3()\n"
+                     "def raw(x: int, h: x <= 5): int = x\n"
+                     "def main(): int = raw(3, L35())\n");
+  EXPECT_TRUE(run({"--check", "-Ec"}, {proof}));
+  EXPECT_TRUE(contains(out_.str(), "return raw(3LL);")) << out_.str();
+}

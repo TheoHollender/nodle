@@ -1,20 +1,29 @@
 
-def gcd(a: int, b: int): int =
-    if b == 0 then a else gcd(b, a % b)
+lemma MulNonneg(a: int, b: int):
+    such that (a >= 0)
+    such that (b >= 0)
+    prove (a * b >= 0) with proof
+        use z3()
 
 class Rectangle(width: int, height: int):
+    such that (width >= 0)
+    such that (height >= 0)
+
     val area: int = width * height
 
     method def is_square(): bool = width == height
 
-    // Side of the largest square tiles that exactly cover the rectangle.
-    method def tile_side(): int = gcd(width, height)
-
     method def scaled(factor: int): Rectangle =
-        Rectangle(width * factor, height * factor)
+        such that (factor >= 0)
+        Rectangle(
+            width * factor,
+            height * factor,
+            MulNonneg(width, factor),
+            MulNonneg(height, factor)
+        )
 
 def main(): int =
     println(describe(Rectangle(4, 6).scaled(2)))
 
-def describe(r: Rectangle): (int, bool, int) =
-    (r.area, r.is_square(), r.tile_side())
+def describe(r: Rectangle): (int, bool) =
+    (r.area, r.is_square())

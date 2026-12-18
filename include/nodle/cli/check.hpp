@@ -1,11 +1,13 @@
 #pragma once
 
 #include <iostream>
+#include <memory>
 #include <utility>
 #include <vector>
 
 #include "nodle/ast/ast.hpp"
 #include "nodle/cli/runner.hpp"
+#include "nodle/codegen/signatures.hpp"
 #include "nodle/io/file.hpp"
 
 namespace nodle::cli {
@@ -40,10 +42,17 @@ public:
    */
   bool passed() const { return passed_; }
 
+  /**
+   * The checked types of the program, for codegen; null unless the check
+   * passed.
+   */
+  const codegen::CheckedTypes *types() const { return types_.get(); }
+
 private:
   std::ostream &err_;
   bool enabled_ = false;
   bool passed_ = false;
+  std::unique_ptr<const codegen::CheckedTypes> types_;
   unsigned z3_rlimit_ = 0;
   std::vector<std::pair<io::SourceFile::Ptr, const ast::Program *>> files_;
 };

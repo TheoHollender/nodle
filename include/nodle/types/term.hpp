@@ -150,6 +150,13 @@ struct ProjS {
   std::size_t index;
 };
 
+// `fn` applied to a proof of each proposition its type still takes, which the
+// checker finds: a constructor call `C(args)` leaves the proofs of the
+// invariants of `C` out.
+struct ProveS {
+  TmP fn;
+};
+
 } // namespace core
 
 // `std::visit(overloaded{[](const A &) {...}, [](const B &) {...}}, v)` is a
@@ -167,7 +174,7 @@ struct Tm {
                    core::NatRec, core::ToInt, core::Eq, core::Refl, core::J,
                    core::Le, core::Lt, core::And, core::Sigma, core::Pair,
                    core::Fst, core::Snd, core::Oracle, core::CmpS, core::AndS,
-                   core::FieldS, core::ProjS>;
+                   core::FieldS, core::ProjS, core::ProveS>;
 
   Node node;
   std::optional<io::SourceLocation> location;
@@ -197,6 +204,20 @@ bool same_term(const TmP &a, const TmP &b);
  * Whether the variable `index` occurs free in `term`.
  */
 bool mentions(const TmP &term, std::size_t index);
+
+/**
+ * `term` with its free variables shifted up by `amount`, as under `amount`
+ * more binders.
+ */
+TmP shift(const TmP &term, std::size_t amount);
+
+/**
+ * `term` with each subterm structurally equal to `pattern` replaced by
+ * `with`, both over the free variables of `term` and shifted under its
+ * binders. `count` grows by one per replacement.
+ */
+TmP replace(const TmP &term, const TmP &pattern, const TmP &with,
+            std::size_t &count);
 
 /**
  * Every subterm of `term`, `term` itself first, each before its children, in

@@ -179,7 +179,7 @@ TEST_F(CppTypesOfExpressions, LambdasBecomeCppLambdas) {
 
   EXPECT_EQ(cpp_expression(lambda, classes_),
             "[=](long long x, Point p) { return x; }");
-  EXPECT_EQ(cpp_expression(lambda, classes_, true),
+  EXPECT_EQ(cpp_expression(lambda, {classes_, nullptr, "Point", {}}),
             "[=, this](long long x, Point p) { return x; }");
 }
 

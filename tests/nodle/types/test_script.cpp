@@ -461,3 +461,190 @@ TEST_F(Script, AnEmptyContextIsSaid) {
             (std::vector<std::string>{"note: the context is empty",
                                       "note: the goal is Le(0, 1)"}));
 }
+
+// ==== natprove ====
+
+TEST_F(Script, NatproveOnANatHasAZeroAndASuccCase) {
+  // z3 sees `toInt(n)` as opaque: only induction proves it. The zero case
+  // computes to `0 <= 0` and closes at once, so `use z3()` is for `succ`.
+  check_source("lemma NatNonneg(n: Nat):\n"
+               "    prove (toInt(n) >= 0) with proof\n"
+               "        use natprove(n);\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  ASSERT_NE(globals_["NatNonneg"].value, nullptr);
+  EXPECT_NE(to_string(globals_["NatNonneg"].value).find("NatRec("),
+            std::string::npos);
+}
+
+TEST_F(Script, NatproveOnAnIntHasZeroSuccAndPredCases) {
+  check_source("lemma Twice(x: int, y: int):\n"
+               "    such that (y == x + x)\n"
+               "    prove (y - x == x) with proof\n"
+               "        use natprove(x);\n"
+               "        use z3();\n"
+               "        use z3();\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  ASSERT_NE(globals_["Twice"].value, nullptr);
+  EXPECT_NE(to_string(globals_["Twice"].value).find("builtin.int_induction"),
+            std::string::npos);
+}
+
+TEST_F(Script, NatproveRewritesTheFactsOfTheVariableInEachCase) {
+  check_source("lemma Twice(x: int, y: int):\n"
+               "    such that (y == x + x)\n"
+               "    prove (y - x == x) with proof\n"
+               "        use natprove(x);\n"
+               "        use z3()\n");
+
+  ASSERT_EQ(diagnostics_.all().size(), 1u);
+  EXPECT_EQ(messages(),
+            Messages{"goal not established (case succ): Eq(int, (y - (x + "
+                     "1)), (x + 1))"});
+  EXPECT_EQ(diagnostics_.all()[0].notes,
+            (std::vector<std::string>{
+                "note: in case succ",
+                "note: in this context:",
+                "    x\u271d: int",
+                "    y: int",
+                "    p1\u271d: Eq(int, y, (x\u271d + x\u271d))",
+                "    x: int",
+                "    hge: Le(0, x)",
+                "    ih: (Eq(int, y, (x + x)) -> Eq(int, (y - x), x))",
+                "    p1: Eq(int, y, ((x + 1) + (x + 1)))",
+                "note: the goal is Eq(int, (y - (x + 1)), (x + 1))",
+            }));
+}
+
+TEST_F(Script, NatproveDoesNotProveAFalseStatement) {
+  // Not every int is >= 0: the case `pred` fails.
+  check_source("lemma Bad(x: int):\n"
+               "    prove (x >= 0) with proof\n"
+               "        use natprove(x);\n"
+               "        use z3();\n"
+               "        use z3()\n");
+
+  ASSERT_EQ(messages().size(), 1u);
+  EXPECT_EQ(messages()[0].rfind("z3 could not prove Le(0, (x - 1))", 0), 0u)
+      << messages()[0];
+  EXPECT_EQ(globals_["Bad"].value, nullptr);
+}
+
+TEST_F(Script, NatproveCanBeNested) {
+  check_source("lemma AddNonneg(a: Nat, b: Nat):\n"
+               "    prove (toInt(a) + toInt(b) >= 0) with proof\n"
+               "        use natprove(a);\n"
+               "        use natprove(b);\n"
+               "        use z3();\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["AddNonneg"].value, nullptr);
+}
+
+TEST_F(Script, AStepAfterTheLastGoalIsAnError) {
+  check_source("lemma NatNonneg(n: Nat):\n"
+               "    prove (toInt(n) >= 0) with proof\n"
+               "        use natprove(n);\n"
+               "        use z3();\n"
+               "        use z3()\n");
+
+  EXPECT_EQ(messages(), Messages{"no goals left"});
+  EXPECT_EQ(diagnostics_.all()[0].location.text(), "use z3()");
+}
+
+TEST_F(Script, NatproveNeedsOneVariableOfTypeIntOrNat) {
+  check_source("lemma A(x: int):\n"
+               "    prove (x == x) with proof\n"
+               "        use natprove(x + 1)\n"
+               "lemma B(x: bool):\n"
+               "    prove (x == x) with proof\n"
+               "        use natprove(x)\n"
+               "lemma C(x: int):\n"
+               "    prove (x == x) with proof\n"
+               "        use natprove()\n");
+
+  EXPECT_EQ(messages(), (Messages{"`natprove` needs a variable of the context",
+                                  "`natprove` needs an int or a Nat, got bool",
+                                  "`use natprove(n)` takes one argument"}));
+}
+
+// ==== rw ====
+
+TEST_F(Script, RwRewritesAFactUnderItsName) {
+  check_source("lemma RwFact(x: int, y: int, z: int):\n"
+               "    such that (x == y)\n"
+               "    such that (x + x <= z)\n"
+               "    prove (y + y <= z) with proof\n"
+               "        use rw(p1, p2)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_EQ(to_string(globals_["RwFact"].value),
+            "(fun (x: int) => (fun (y: int) => (fun (z: int) => (fun (p1: "
+            "Eq(int, x, y)) => (fun (p2: Le((x + x), z)) => (let p2': Le((y + "
+            "y), z) = J(int, x, (fun (b: int) => (fun (e: Eq(int, x, b)) => "
+            "Le((b + b), z))), p2, y, p1) in p2'))))))");
+}
+
+TEST_F(Script, RwWithoutAFactRewritesTheGoal) {
+  check_source("lemma RwGoal(x: int, y: int, z: int):\n"
+               "    such that (x == y)\n"
+               "    such that (y + 1 <= z)\n"
+               "    prove (x + 1 <= z) with proof\n"
+               "        use rw(p1)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["RwGoal"].value, nullptr);
+}
+
+TEST_F(Script, RwReplacesEveryOccurrence) {
+  // As in examples/demo/Sum.nodle, without a lemma for transitivity: the
+  // goal becomes `x == 0`, which is `p1`.
+  check_source("lemma AddZero(x: int, y: int):\n"
+               "    such that (y == 0)\n"
+               "    prove (x + y == x) with proof\n"
+               "        use z3()\n"
+               "lemma Both(x: int, y: int):\n"
+               "    such that (x == 0)\n"
+               "    such that (y == 0)\n"
+               "    prove (x + y == 0) with proof\n"
+               "        use AddZero(x, y);\n"
+               "        use rw(h1)\n");
+
+  EXPECT_EQ(messages(), Messages{});
+  EXPECT_NE(globals_["Both"].value, nullptr);
+}
+
+TEST_F(Script, TheGoalLeftByRwIsShownWhenNotEstablished) {
+  check_source("lemma L(x: int, y: int):\n"
+               "    such that (x == y)\n"
+               "    prove (x <= x + 1) with proof\n"
+               "        use rw(p1);\n"
+               "        use Nope()\n");
+
+  ASSERT_EQ(diagnostics_.all().size(), 1u);
+  EXPECT_EQ(diagnostics_.all()[0].notes.back(),
+            "note: the goal is Le(y, (y + 1))");
+}
+
+TEST_F(Script, RwNeedsAnEqualityWhoseLeftSideOccurs) {
+  check_source("lemma A(x: int, y: int):\n"
+               "    such that (x <= y)\n"
+               "    prove (y <= y) with proof\n"
+               "        use rw(p1)\n"
+               "lemma B(x: int, y: int):\n"
+               "    such that (x == y)\n"
+               "    prove (y <= y) with proof\n"
+               "        use rw(p1)\n"
+               "lemma C(x: int):\n"
+               "    prove (x <= x) with proof\n"
+               "        use rw()\n");
+
+  EXPECT_EQ(messages(),
+            (Messages{"`rw` needs an equality, got Le(x, y)",
+                      "`rw` finds no x in Le(y, y)",
+                      "`use rw(h)` takes an equality and maybe a fact"}));
+}

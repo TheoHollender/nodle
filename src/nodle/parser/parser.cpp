@@ -572,18 +572,32 @@ auto make_val_decl_rule() {
             val.source_location(), std::string(ident.text()), std::move(type));
       });
 }
-auto make_val_def_rule() {
+// 'val' IDENT ':' type ( '=' expr )?
+//
+//   val x: T       -> ValDecl, a field the constructor takes
+//   val x: T = e   -> ValDef, a field computed from the others
+auto make_class_val_rule() {
+  auto initializer =
+      (rules::TokenRule{D_ASSIGN} >>
+       rules::CallRule<ptr<Expression>, expr>{"expr"})
+          .map<ptr<Expression>>([](std::tuple<Token, ptr<Expression>> x) {
+            return std::move(std::get<1>(x));
+          });
+
   return (rules::TokenRule{K_VAL} >> rules::TokenRule{I_IDENTIFIER} >>
           rules::TokenRule{D_COLON} >>
-          rules::CallRule<ptr<Type>, type>{"type"} >>
-          rules::TokenRule{D_ASSIGN} >>
-          rules::CallRule<ptr<Expression>, expr>{"expr"})
-      .map<ptr<Member>>([](auto x) {
-        auto &[val, ident, comma, type, assgn, exp] = x;
+          rules::CallRule<ptr<Type>, type>{"type"} >> ~initializer)
+      .map<ptr<Member>>([](auto x) -> ptr<Member> {
+        auto &[val, ident, colon, type, value] = x;
 
-        return std::make_unique<ValDef>(val.source_location(),
-                                        std::string(ident.text()),
-                                        std::move(type), std::move(exp));
+        if (!value.has_value()) {
+          return std::make_unique<ValDecl>(val.source_location(),
+                                           std::string(ident.text()),
+                                           std::move(type));
+        }
+        return std::make_unique<ValDef>(
+            val.source_location(), std::string(ident.text()), std::move(type),
+            std::move(value.value()));
       });
 }
 auto make_class_member_rule() {
@@ -593,7 +607,7 @@ auto make_class_member_rule() {
             return std::make_unique<Method>(std::move(std::get<1>(f)));
           });
 
-  return func_member | make_val_def_rule() | make_such_that_rule() |
+  return func_member | make_class_val_rule() | make_such_that_rule() |
          make_prove_with_rule();
 }
 

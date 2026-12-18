@@ -1,7 +1,9 @@
 #include "nodle/cli/check.hpp"
 
 #include <cstdlib>
+#include <memory>
 #include <string>
+#include <utility>
 
 #include "nodle/types/cycles.hpp"
 #include "nodle/types/diagnostic.hpp"
@@ -57,7 +59,8 @@ bool CheckCLI::on_finish() {
   types::Environment env;
   types::Diagnostics diagnostics;
   env.add(programs, diagnostics);
-  types::Globals globals = types::verify(env, diagnostics);
+  types::Dispatch dispatch = types::overrides_of(env);
+  types::Globals globals = types::verify(env, diagnostics, &dispatch);
   types::check_cycles(env, globals, diagnostics);
   types::ProofStats stats =
       types::check_proofs(env, globals, diagnostics, z3_rlimit_);
@@ -77,6 +80,11 @@ bool CheckCLI::on_finish() {
   }
 
   passed_ = !diagnostics.has_errors();
+  if (passed_) {
+    types_ =
+        std::make_unique<const codegen::CheckedTypes>(codegen::CheckedTypes::of(
+            env, std::move(globals), std::move(dispatch.choices)));
+  }
   return passed_;
 }
 

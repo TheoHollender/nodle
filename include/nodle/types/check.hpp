@@ -2,8 +2,10 @@
 
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -47,13 +49,47 @@ struct CheckedGlobal {
 
 /**
  * The globals of the built-in functions, which `globals` must hold for terms
- * that use them to check: `builtin.println : Π(A: Type). A -> int`, opaque.
+ * that use them to check: `builtin.println : Π(A: Type). A -> int`, and
+ * `builtin.int_induction`, the induction on int that `use natprove` needs:
+ *
+ *     Π(P: int -> Type). P 0 -> (Π(k: int). 0 <= k -> P k -> P (k + 1))
+ *       -> (Π(k: int). k <= 0 -> P k -> P (k - 1)) -> Π(x: int). P x
+ *
+ * Both are opaque.
  *
  * In the source, `println(v)` takes a value of any printable type: `int`,
  * `bool`, a refinement of one, or a tuple of printable values. The checker
  * reads it as `builtin.println T v`, where `T` is the type of `v`.
  */
 void add_builtins(Globals &globals);
+
+/**
+ * The overrides of the functions, and the implementation each call uses.
+ *
+ * At a call `f(args)` with all its parameters, the checker tries the overrides
+ * of `f` from the last to the first, and the call uses the first whose
+ * conditions it proves without a tactic: from the hypotheses in scope, by
+ * `Refl`, or by computing a comparison of literals. The call stays `f(args)`
+ * in the kernel, which is sound since `f.override.k` proves that it equals
+ * the override there; only the generated code calls the override.
+ */
+struct Dispatch {
+  struct Override {
+    // `f.override.k`: `Π params. Π (p1: c1) ... (pm: cm). f(params) == body`.
+    std::string lemma;
+    std::size_t arity;
+  };
+  // For each overridden function, its overrides in order.
+  std::unordered_map<std::string, std::vector<Override>> overrides;
+
+  struct Choice {
+    std::string function;
+    // 0 for the original definition, k for `f.override.k`.
+    std::size_t implementation;
+  };
+  // The calls of overridden functions, by the location of the call.
+  std::map<io::LocationKey, Choice> choices;
+};
 
 // The parts of the checker that come from later steps.
 struct Tactics {
@@ -74,15 +110,23 @@ struct Tactics {
  */
 class Checker {
 public:
-  explicit Checker(const Globals &globals, Tactics tactics = {});
+  /**
+   * With `dispatch`, the calls of overridden functions are resolved and
+   * recorded in it (see `Dispatch`).
+   */
+  explicit Checker(const Globals &globals, Tactics tactics = {},
+                   Dispatch *dispatch = nullptr);
 
   Typed infer(const Ctx &ctx, const TmP &term);
   TmP check(const Ctx &ctx, const TmP &term, const ValP &type);
   // `term : Type`.
   TmP check_type(const Ctx &ctx, const TmP &term);
 
-  // A proof of `goal`: a hypothesis or a part of one, `Refl` if `goal` is an
-  // equality between convertible sides, or the `prove` tactic. Null if none.
+  // A proof of `goal`: a hypothesis or a part of one, such as an invariant of
+  // a value of a class, `Refl` if `goal` is an equality between convertible
+  // sides, a pair of proofs for a conjunction, an `Oracle` without
+  // certificate for a true comparison of two literals, or the `prove` tactic.
+  // Null if none.
   TmP prove(const Ctx &ctx, const ValP &goal);
 
   // A global `value : type`, both closed. `value` may be null. The fuel of
@@ -99,6 +143,7 @@ private:
   const Globals &globals_;
   Normalizer norm_;
   Tactics tactics_;
+  Dispatch *dispatch_;
 
   bool conv(const Ctx &ctx, const ValP &a, const ValP &b);
   ValP global_type(const std::string &name,
@@ -120,6 +165,12 @@ private:
   Typed infer_lambda(const Ctx &ctx, const core::Lam &node, const TmP &term);
   Typed infer_application(const Ctx &ctx, const core::App &node,
                           const TmP &term);
+  // Records the implementation of `call` if it calls an overridden function
+  // with all its parameters.
+  void choose(const Ctx &ctx, const TmP &call, const io::SourceLocation &loc);
+  // Whether the conditions of the override `lemma` hold for `args`.
+  bool conditions_hold(const Ctx &ctx, const std::string &lemma,
+                       const std::vector<TmP> &args);
   Typed infer_nat_rec(const Ctx &ctx, const core::NatRec &node,
                       const TmP &term);
   Typed infer_j(const Ctx &ctx, const core::J &node, const TmP &term);
@@ -127,6 +178,8 @@ private:
   Typed infer_component(const Ctx &ctx, const TmP &pair, bool second,
                         const TmP &term);
   Typed infer_field(const Ctx &ctx, const core::FieldS &node, const TmP &term);
+  // `Prove(fn)`: `fn` applied to a proof of each proposition it still takes.
+  Typed infer_proofs(const Ctx &ctx, const core::ProveS &node, const TmP &term);
   Typed infer_projection(const Ctx &ctx, const core::ProjS &node,
                          const TmP &term);
   // The number of components of a tuple of type `type` (see `tuple_type`),
@@ -140,6 +193,9 @@ private:
 
   // ==== Pair types: `And A B` and `Sigma x: A. B` ====
 
+  // The body of `type` if it is a class, whose components may be read but
+  // not built: the fields and the proofs of the invariants. Else `type`.
+  ValP readable(const ValP &type);
   // The type of the first component, or null if `type` is not a pair type.
   ValP first_type(const ValP &type);
   // The type of the second component, given the value of the first.

@@ -59,12 +59,7 @@ struct RunnerCLI {
     return true;
   }
 
-  /**
-   * Called once, after every file went through the pipeline. The programs
-   * passed to `on_parser` are still alive during this call.
-   *
-   * @return whether the run succeeded.
-   */
+  // Called once all files went through. Parsed programs are still alive here.
   virtual bool on_finish() { return true; }
 };
 

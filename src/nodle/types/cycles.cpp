@@ -35,7 +35,6 @@ public:
         visit(node);
       }
     }
-    // A global on a cycle no longer unfolds.
     for (std::size_t n = 0; n < reported_.size(); n++) {
       if (reported_[n]) {
         globals_[env_.globals()[n].name].transparent = false;
@@ -55,7 +54,6 @@ private:
   std::vector<std::size_t> stack_;
   std::vector<bool> reported_ = std::vector<bool>(env_.globals().size());
 
-  // The checked value of entry `i` if it unfolds, else null.
   TmP value(std::size_t i) const {
     auto it = globals_.find(env_.globals()[i].name);
     if (it == globals_.end() || !it->second.transparent) {
@@ -64,8 +62,6 @@ private:
     return it->second.value;
   }
 
-  // The globals that unfold and that entry `node` mentions in its value, in
-  // the order they first appear.
   std::vector<std::size_t> callees(std::size_t node) const {
     std::vector<std::size_t> result;
     for (const TmP &sub : subterms(value(node))) {
@@ -85,7 +81,7 @@ private:
     return result;
   }
 
-  // The nodes in declaration order, so that the reports are deterministic.
+  // sorted so the reports are deterministic
   std::vector<std::pair<std::string, std::size_t>> sorted_nodes() const {
     std::vector<std::pair<std::string, std::size_t>> nodes(node_.begin(),
                                                            node_.end());
@@ -108,9 +104,7 @@ private:
     state_[node] = State::Done;
   }
 
-  // The cycle from `start`, which is on the stack, to the top of the stack.
-  // A cycle that shares a definition with one already reported is not
-  // reported again.
+  // don't report a cycle sharing a definition with one already reported
   void report(std::size_t start) {
     auto from = std::find(stack_.begin(), stack_.end(), start);
     std::vector<std::size_t> cycle(from, stack_.end());

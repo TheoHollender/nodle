@@ -23,7 +23,6 @@ protected:
   ValP eval(const TmP &t, const Env &env = {}) {
     return Normalizer(globals_).eval(env, t);
   }
-  // The normal form of `t`, printed with `names` for its free variables.
   std::string normal(const TmP &t, std::vector<std::string> names = {}) {
     Env env;
     for (std::size_t i = 0; i < names.size(); i++) {
@@ -42,8 +41,6 @@ protected:
 };
 
 } // namespace
-
-// ==== The tests of the plan ====
 
 TEST_F(Eval, BetaAndArithmetic) {
   EXPECT_TRUE(convertible(app(lam("x", int_type(), var(0)), lit(3)), lit(3)));
@@ -341,7 +338,6 @@ private:
 
   int pick(int n) { return std::uniform_int_distribution<int>(0, n - 1)(rng_); }
 
-  // A random variable of type `kind`, or null if there is none.
   TmP variable(char kind, const std::string &scope) {
     std::vector<std::size_t> indices;
     for (std::size_t i = 0; i < scope.size(); i++) {

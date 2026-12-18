@@ -34,7 +34,6 @@ protected:
   Globals globals_;
   std::vector<std::unique_ptr<nodle::ast::Program>> programs_;
 
-  // Checks `sources` together, as files on the command line.
   ProofStats stats_;
 
   void check_sources(const std::vector<std::string> &sources,
@@ -66,7 +65,6 @@ protected:
 
 using Messages = std::vector<std::string>;
 
-// `a <= d` from three steps, with `use LeTrans` in `proof`.
 std::string le_trans_four(const std::string &proof) {
   return "lemma LeTransFour(a: int, b: int, c: int, d: int):\n"
          "    such that (a <= b)\n"
@@ -462,11 +460,11 @@ TEST_F(Script, AnEmptyContextIsSaid) {
                                       "note: the goal is Le(0, 1)"}));
 }
 
-// ==== natprove ====
+// natprove
 
 TEST_F(Script, NatproveOnANatHasAZeroAndASuccCase) {
-  // z3 sees `toInt(n)` as opaque: only induction proves it. The zero case
-  // computes to `0 <= 0` and closes at once, so `use z3()` is for `succ`.
+  // toInt is opaque to z3 so this really needs induction. The zero case
+  // closes by itself, so the z3() is for succ.
   check_source("lemma NatNonneg(n: Nat):\n"
                "    prove (toInt(n) >= 0) with proof\n"
                "        use natprove(n);\n"
@@ -508,9 +506,9 @@ TEST_F(Script, NatproveRewritesTheFactsOfTheVariableInEachCase) {
             (std::vector<std::string>{
                 "note: in case succ",
                 "note: in this context:",
-                "    x\u271d: int",
+                "    x_old: int",
                 "    y: int",
-                "    p1\u271d: Eq(int, y, (x\u271d + x\u271d))",
+                "    p1_old: Eq(int, y, (x_old + x_old))",
                 "    x: int",
                 "    hge: Le(0, x)",
                 "    ih: (Eq(int, y, (x + x)) -> Eq(int, (y - x), x))",
@@ -572,7 +570,7 @@ TEST_F(Script, NatproveNeedsOneVariableOfTypeIntOrNat) {
                                   "`use natprove(n)` takes one argument"}));
 }
 
-// ==== rw ====
+// rw
 
 TEST_F(Script, RwRewritesAFactUnderItsName) {
   check_source("lemma RwFact(x: int, y: int, z: int):\n"
@@ -601,8 +599,7 @@ TEST_F(Script, RwWithoutAFactRewritesTheGoal) {
 }
 
 TEST_F(Script, RwReplacesEveryOccurrence) {
-  // As in examples/demo/Sum.nodle, without a lemma for transitivity: the
-  // goal becomes `x == 0`, which is `p1`.
+  // Sum.nodle without the transitivity lemma
   check_source("lemma AddZero(x: int, y: int):\n"
                "    such that (y == 0)\n"
                "    prove (x + y == x) with proof\n"

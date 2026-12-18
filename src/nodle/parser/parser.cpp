@@ -125,22 +125,16 @@ auto make_object_rule() {
           });
 }
 
-// '(' expr ( ':' expr  |  (',' expr)* ) ')'
-//
-//   (e)          -> e            (location extended to the parens)
-//   (e1, e2, e3) -> ETuple{e1, e2, e3}   (flat, any length >= 2)
-//   (e : T)      -> Annotation{e, T}
+// (e) | (e1, e2, ...) | (e : T)
 auto make_parenthesized_rule() {
   auto element = rules::CallRule<ptr<Expression>, expr>("expr");
 
-  // ':' T   (one type, then the ')' must follow)
   auto annotation_type =
       (rules::TokenRule{D_COLON} >> element)
           .map<ptr<Type>>([](std::tuple<Token, ptr<Expression>> x) {
             return std::move(std::get<1>(x));
           });
 
-  // (',' e)*   -- a loop, NOT recursion: collects e2, e3, ... flat
   auto more_elements =
       (rules::TokenRule{D_COMMA} >> element)
           .map<ptr<Expression>>([](std::tuple<Token, ptr<Expression>> x) {
@@ -148,7 +142,6 @@ auto make_parenthesized_rule() {
           })
           .many();
 
-  // index 0: annotation type, index 1: the other tuple elements
   using Tail = std::variant<ptr<Type>, vec_ptr<Expression>>;
 
   return (rules::TokenRule{D_LPAREN} >> element >>
@@ -171,7 +164,6 @@ auto make_parenthesized_rule() {
               return std::move(first);
             }
 
-            // (e1, e2, ..., en)
             vec_ptr<Expression> values;
             values.push_back(std::move(first));
             for (auto &value : others) {
@@ -213,7 +205,6 @@ auto make_term_rule() {
                                 tok.source_location(), std::string(tok.text()));
                           });
 
-  // `Type`, the type of types
   auto universe = rules::TokenRule{K_TYPE}.map<ptr<Expression>>([](Token tok) {
     return std::make_unique<Universe>(tok.source_location());
   });
@@ -306,9 +297,6 @@ auto make_expr_bool_rule() {
 }
 
 // expr_bool ( 'follows' IDENT arguments )?
-//
-//   e                       -> e
-//   e follows P(a1, ..., an) -> Follows{e, "P", [a1..an]}
 auto make_expr_follows_rule() {
   auto follows_tail = rules::TokenRule{K_FOLLOWS} >>
                       rules::TokenRule{I_IDENTIFIER} >>
@@ -323,7 +311,6 @@ auto make_expr_follows_rule() {
           return std::move(lhs);
         }
 
-        // `arguments` is (lparen, args, rparen), flattened by `>>`
         auto &[follows, property, lparen, args, rparen] = tail.value();
 
         return std::make_unique<Follows>(
@@ -332,11 +319,7 @@ auto make_expr_follows_rule() {
       });
 }
 
-// expr_follows ( '->' expr )?          (right associative)
-//
-//   A             -> A
-//   A -> B        -> Forall{[_: A], B}        (Forall::arrow)
-//   A -> B -> C   -> Forall{[_: A], Forall{[_: B], C}}
+// expr_follows ( '->' expr )?, right associative
 auto make_expr_arrow_rule() {
   auto codomain =
       (rules::TokenRule{D_ARROW} >>
@@ -373,7 +356,6 @@ auto make_expr_rule() {
                                         std::move(std::get<5>(iff_data)));
           });
 
-  // '(' params ')'  -- flattened into (lparen, params, rparen) by `>>`
   auto binders = rules::TokenRule{D_LPAREN} >>
                  rules::CallRule<Params, params>{"params"} >>
                  rules::TokenRule{D_RPAREN};
@@ -411,8 +393,7 @@ auto make_expr_rule() {
          rules::CallRule<ptr<Expression>, expr_arrow>{"expr_arrow"};
 }
 
-// Types are expressions: `type` is only an alias of `expr`, kept so that call
-// sites read naturally and the grammar graph has a `type` node.
+// types are just expressions
 auto make_type_rule() { return rules::CallRule<ptr<Expression>, expr>{"expr"}; }
 
 auto make_proof_rule() {
@@ -451,10 +432,7 @@ auto make_proof_rule() {
 }
 
 auto make_params_rule() {
-  // param := IDENT ':' expr        ('_' gives an anonymous Param)
-  //
-  //   x: int   -> Param{"x", int}
-  //   _: int   -> Param{int}        (is_anonymous())
+  // '_' gives an anonymous param
   auto basic = (rules::TokenRule{I_IDENTIFIER} >> rules::TokenRule{D_COLON} >>
                 rules::CallRule<ptr<Expression>, expr>{"expr"})
                    .map<ptr<Param>>([](auto x) {
@@ -572,10 +550,7 @@ auto make_val_decl_rule() {
             val.source_location(), std::string(ident.text()), std::move(type));
       });
 }
-// 'val' IDENT ':' type ( '=' expr )?
-//
-//   val x: T       -> ValDecl, a field the constructor takes
-//   val x: T = e   -> ValDef, a field computed from the others
+// val x: T (constructor field) | val x: T = e (computed)
 auto make_class_val_rule() {
   auto initializer =
       (rules::TokenRule{D_ASSIGN} >>

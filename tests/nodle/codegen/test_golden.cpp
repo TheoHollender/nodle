@@ -1,11 +1,5 @@
-// Golden tests: the C++ generated for every example must stay byte-identical
-// to the snapshot below.
-//
-// The examples and their C++ are copied into this file, because the tests also
-// run in the Nix sandbox, where the repository is not the working directory.
-// When an example changes on purpose, or the generated code changes on purpose,
-// update the copy here with:
-//
+// Generated C++ for every example must match these snapshots. The examples are
+// copied here because the nix sandbox doesn't run from the repo. To update:
 //   build/nodle -Ec examples/<dir>/<File>.nodle
 #include <gtest/gtest.h>
 
@@ -284,8 +278,6 @@ long long sum_override_1(long long x, long long y) {
 )cpp";
 // clang-format on
 
-// The C++ generated for `source`, read as the file at `path`: the path is part
-// of the generated header comment.
 std::string generate(const std::string &path, const std::string &source) {
   auto file = nodle::io::SourceFile::from_string(path, source);
   auto tokens = nodle::lexer::Lexer().lex(file);

@@ -24,29 +24,24 @@ protected:
 
   Checker checker() { return Checker(globals_, tactics_); }
 
-  // Adds `name: type` to the context, `type` being a term in that context.
   void bind(std::string name, const TmP &type) {
     Checker c = checker();
     ctx_ = ctx_.bind(std::move(name), c.eval(ctx_, c.check_type(ctx_, type)));
   }
 
-  // The inferred type of `t`, printed.
   std::string type_of(const TmP &t) {
     Checker c = checker();
     return c.show(ctx_, c.infer(ctx_, t).type);
   }
-  // `t` inferred and elaborated, printed.
   std::string inferred(const TmP &t) {
     return to_string(checker().infer(ctx_, t).term, ctx_.names);
   }
-  // `t` checked against `type` and elaborated, printed.
   std::string checked(const TmP &t, const TmP &type) {
     Checker c = checker();
     ValP expected = c.eval(ctx_, c.check_type(ctx_, type));
     return to_string(c.check(ctx_, t, expected), ctx_.names);
   }
 
-  // The message of the TypeError that `f` throws.
   template <typename F> std::string error(F f) {
     try {
       f();
@@ -64,8 +59,6 @@ protected:
 };
 
 } // namespace
-
-// ==== One rule per row of the plan ====
 
 TEST_F(Check, VariablesGlobalsAndAxioms) {
   bind("x", int_type());
@@ -94,7 +87,7 @@ TEST_F(Check, LambdaChecksAgainstAPi) {
 }
 
 TEST_F(Check, ApplicationSubstitutesTheArgument) {
-  // Vec : Nat -> Type, zeros : Π(n: Nat). Vec n
+  // Vec : Nat -> Type, zeros : Pi(n: Nat). Vec n
   globals_["Vec"] = {pi("n", nat_type(), type()), nullptr, false};
   globals_["zeros"] = {pi("n", nat_type(), app(global("Vec"), var(0))), nullptr,
                        false};
@@ -152,7 +145,7 @@ TEST_F(Check, NatAndNatRec) {
 }
 
 TEST_F(Check, NatRecWithADependentMotive) {
-  // Vec : Nat -> Type, nil : Vec zero, cons : Π(k: Nat). Vec k -> Vec (succ k)
+  // Vec : Nat -> Type, nil : Vec zero, cons : Pi(k: Nat). Vec k -> Vec (succ k)
   globals_["Vec"] = {pi("n", nat_type(), type()), nullptr, false};
   globals_["nil"] = {app(global("Vec"), zero()), nullptr, false};
   globals_["cons"] = {
@@ -352,7 +345,7 @@ TEST_F(Check, ARefinementIsWeakenedThroughItsProof) {
 }
 
 TEST_F(Check, ACallToARefinedFunctionPassesAProof) {
-  // f : Π(x: {int | 0 <= x}). int
+  // f : Pi(x: {int | 0 <= x}). int
   globals_["f"] = {
       pi("x", sigma("x", int_type(), le(lit(0), var(0))), int_type()), nullptr,
       false};
@@ -418,8 +411,6 @@ TEST_F(Check, ElaboratedTermsEvaluate) {
   Typed result = c.infer(ctx_, t);
   EXPECT_EQ(to_string(c.normalizer().normalize({}, result.term)), "3");
 }
-
-// ==== Negative tests of the plan, one per message ====
 
 TEST_F(Check, ArgumentOfTheWrongType) {
   globals_["inc"] = {pi("x", int_type(), int_type()), nullptr, false};

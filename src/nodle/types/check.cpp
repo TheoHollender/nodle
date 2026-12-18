@@ -15,7 +15,6 @@ ValP con(Ctor ctor, std::vector<ValP> args = {}) {
   return make_val(val::Con{ctor, std::move(args)});
 }
 
-// The arguments of `v` if it is built by `ctor`, else null.
 const std::vector<ValP> *args_of(const ValP &v, Ctor ctor) {
   const auto *c = v->as<val::Con>();
   return c != nullptr && c->ctor == ctor ? &c->args : nullptr;
@@ -23,8 +22,6 @@ const std::vector<ValP> *args_of(const ValP &v, Ctor ctor) {
 
 bool is(const ValP &v, Ctor ctor) { return args_of(v, ctor) != nullptr; }
 
-// Whether `goal` is a true comparison `Le` or `Lt` of two literals, which
-// computation proves.
 bool decide(const ValP &goal) {
   const auto *le = args_of(goal, Ctor::Le);
   const auto *lt = args_of(goal, Ctor::Lt);
@@ -40,8 +37,6 @@ bool decide(const ValP &goal) {
   return le != nullptr ? a->value <= b->value : a->value < b->value;
 }
 
-// Whether `type` is a proposition that `prove` may establish: an equality, a
-// comparison, or a conjunction of propositions.
 bool proposition(const ValP &type) {
   if (const auto *both = args_of(type, Ctor::And)) {
     return proposition((*both)[0]) && proposition((*both)[1]);
@@ -58,26 +53,23 @@ ValP nat() { return con(Ctor::Nat); }
 
 TmP var(std::size_t index) { return make(core::Var{index}); }
 
-// `Π(name: domain). codomain`, where `codomain` is a term over `env`.
 ValP pi(std::string name, ValP domain, Env env, TmP codomain) {
   return make_val(
       val::Pi{std::move(name), std::move(domain), {std::move(env), codomain}});
 }
 
-// `Nat -> Type`, the type of a `NatRec` motive.
 ValP motive_type() { return pi("n", nat(), {}, make(core::Universe{})); }
 
-// `Π(k: Nat). P k -> P (succ k)`, the type of the successor case of `NatRec`.
+// Pi(k: Nat). P k -> P (succ k)
 ValP step_type(const ValP &motive) {
-  // Under `k`, the environment is [P, k].
+  // env under k: [P, k]
   TmP pk = make(core::App{var(1), var(0)});
   TmP p_succ_k = make(core::App{var(2), make(core::Succ{var(1)})});
   return pi("k", nat(), {motive}, make(core::Pi{"ih", pk, p_succ_k}));
 }
 
-// `Π(b: A). Eq A a b -> Type`, the type of a `J` motive.
+// Pi(b: A). Eq A a b -> Type
 ValP j_motive_type(const ValP &type, const ValP &from) {
-  // Under `b`, the environment is [A, a, b].
   TmP eq = make(core::Eq{var(2), var(1), var(0)});
   return pi("b", type, {type, from},
             make(core::Pi{"p", eq, make(core::Universe{})}));
@@ -88,21 +80,19 @@ ValP j_motive_type(const ValP &type, const ValP &from) {
 // ==== Built-ins ====
 
 void nodle::types::add_builtins(Globals &globals) {
-  // Π(A: Type). A -> int
+  // Pi(A: Type). A -> int
   TmP type = make(core::Pi{"A", make(core::Universe{}),
                            make(core::Pi{"value", var(0), make(core::Int{})})});
   globals["builtin.println"] = {type, nullptr, false};
 
-  // Induction on int, from 0 up and down:
-  //   Π(P: int -> Type). P 0
-  //     -> (Π(k: int). 0 <= k -> P k -> P (k + 1))
-  //     -> (Π(k: int). k <= 0 -> P k -> P (k - 1))
-  //     -> Π(x: int). P x
+  // Pi(P: int -> Type). P 0
+  //   -> (Pi k. 0 <= k -> P k -> P (k + 1))
+  //   -> (Pi k. k <= 0 -> P k -> P (k - 1)) -> Pi x. P x
   auto lit = [](long long v) { return make(core::IntLit{v}); };
   auto app = [](TmP fn, TmP arg) {
     return make(core::App{std::move(fn), std::move(arg)});
   };
-  // `P` is `Var(p)` outside of `k`, and one more under each binder.
+  // p = index of P outside of k
   auto step = [&](std::size_t p, IntOp op, bool up) {
     TmP cond =
         up ? make(core::Le{lit(0), var(0)}) : make(core::Le{var(0), lit(0)});
@@ -305,7 +295,6 @@ Typed Checker::infer(const Ctx &ctx, const TmP &term) {
           },
 
           // ---- Surface forms ----
-          // A comparison or a conjunction with no expected type is a test.
           [&](const core::CmpS &) -> Typed {
             return {check(ctx, term, boolean()), boolean()};
           },
@@ -324,7 +313,6 @@ Typed Checker::infer(const Ctx &ctx, const TmP &term) {
 TmP Checker::check(const Ctx &ctx, const TmP &term, const ValP &expected) {
   const Location &loc = term->location;
   auto at = [&](auto node) { return make(std::move(node), loc); };
-  // Any other form: infer its type and convert it to `expected`.
   auto by_inference = [&] {
     Typed actual = infer(ctx, term);
     return coerce(ctx, actual.term, actual.type, expected, actual.type);
@@ -369,8 +357,6 @@ TmP Checker::check(const Ctx &ctx, const TmP &term, const ValP &expected) {
             return at(core::Let{n.name, let.type, let.value,
                                 check(let.body, n.body, expected)});
           },
-          // A comparison is a proposition against `Type` and a test against
-          // `bool`.
           [&](const core::CmpS &n) -> TmP {
             if (is(expected, Ctor::Universe) && n.op == Cmp::Eq) {
               Typed lhs = infer(ctx, n.lhs);
@@ -440,8 +426,7 @@ Typed Checker::infer_lambda(const Ctx &ctx, const core::Lam &node,
 
 Typed Checker::infer_application(const Ctx &ctx, const core::App &node,
                                  const TmP &term) {
-  // The elaborator leaves `println(v)` as a call to a global `println` that
-  // only exists in the source.
+  // println only exists in the source
   if (const auto *g = node.fn->as<core::Global>();
       g != nullptr && g->name == "println" && globals_.count("println") == 0) {
     return infer_println(ctx, node.arg, term);
@@ -503,8 +488,7 @@ bool Checker::conditions_hold(const Ctx &ctx, const std::string &lemma,
     }
     type = norm_.apply(p->codomain, eval(ctx, arg));
   }
-  // Without a tactic: a call only takes an override whose conditions are
-  // obvious.
+  // no tactic here: overrides are only picked when their conditions are obvious
   Tactics tactics = std::exchange(tactics_, Tactics{});
   bool hold = true;
   while (const auto *p = type->as<val::Pi>()) {
@@ -562,7 +546,6 @@ Typed Checker::infer_component(const Ctx &ctx, const TmP &pair, bool second,
   return {make(core::Snd{p.term}, loc), second_type(p.type, first_value)};
 }
 
-// `object.name` on a class `C` is `C.name object`.
 Typed Checker::infer_field(const Ctx &ctx, const core::FieldS &node,
                            const TmP &term) {
   const Location &loc = term->location;
@@ -578,8 +561,7 @@ Typed Checker::infer_field(const Ctx &ctx, const core::FieldS &node,
   return infer(ctx, make(core::App{member, object.term}, loc));
 }
 
-// `C(args)` is `C.mk args`, then a proof of each invariant, unless the call
-// gives them.
+// C(args) is C.mk args + a proof of each invariant
 Typed Checker::infer_proofs(const Ctx &ctx, const core::ProveS &node,
                             const TmP &term) {
   const Location &loc = term->location;
@@ -599,10 +581,8 @@ Typed Checker::infer_proofs(const Ctx &ctx, const core::ProveS &node,
   return fn;
 }
 
-// A tuple `e` of `n` components is `(Refl(n), values)` (see `tuple_value`).
-// Component `k` is `Fst (Snd^k values)`, or `Snd^k values` for the last one,
-// where `values` is `Snd e`. The length is read from the type of `e`, so a
-// component that is itself a tuple or a refinement stays one component.
+// See tuple_value. The length comes from the type, so a nested tuple or a
+// refinement stays one component.
 Typed Checker::infer_projection(const Ctx &ctx, const core::ProjS &node,
                                 const TmP &term) {
   const Location &loc = term->location;
@@ -617,7 +597,6 @@ Typed Checker::infer_projection(const Ctx &ctx, const core::ProjS &node,
                   std::to_string(node.index));
   }
 
-  // The values, then one step to the right per component before `k`.
   ValP value = eval(ctx, tuple.term);
   ValP type = second_type(tuple.type, norm_.fst(value));
   value = norm_.snd(value);
@@ -650,7 +629,7 @@ bool Checker::printable(const ValP &type) {
   if (is(type, Ctor::Int) || is(type, Ctor::Bool)) {
     return true;
   }
-  // A refinement is printed as its value, which is all the C++ keeps.
+  // C++ only keeps the value of a refinement
   if (const auto *s = type->as<val::Sigma>()) {
     return printable(s->fst_type);
   }
@@ -670,8 +649,6 @@ bool Checker::printable(const ValP &type) {
 }
 
 std::optional<std::size_t> Checker::tuple_length(const ValP &type) {
-  // `tuple_type` builds `And(Eq(int, n, n), values)`, with `values` nested
-  // `And`s.
   const auto *tuple = args_of(type, Ctor::And);
   const auto *eq = tuple == nullptr ? nullptr : args_of((*tuple)[0], Ctor::Eq);
   if (eq == nullptr || !is((*eq)[0], Ctor::Int)) {
@@ -683,7 +660,6 @@ std::optional<std::size_t> Checker::tuple_length(const ValP &type) {
       lhs->value < 1) {
     return std::nullopt;
   }
-  // The values must have the shape the length announces.
   ValP values = (*tuple)[1];
   for (long long i = 1; i < lhs->value; i++) {
     if (const auto *both = args_of(values, Ctor::And)) {
@@ -750,8 +726,7 @@ ValP Checker::second_type(const ValP &type, const ValP &first) {
 
 // ==== Refinements ====
 
-// `{x: T | P}` is `Sigma x: T. P`. Given one where a `T` is expected, use its
-// first component; given a `T` where one is expected, pair it with a proof.
+// {x: T | P} = Sigma x: T. P, so unwrap or pair with a proof as needed
 TmP Checker::coerce(const Ctx &ctx, const TmP &term, const ValP &actual,
                     const ValP &expected, const ValP &shown) {
   const Location &loc = term->location;
@@ -823,7 +798,6 @@ TmP Checker::search(const Ctx &ctx, const TmP &proof, const ValP &value,
 // ==== Globals ====
 
 CheckedGlobal Checker::definition(const TmP &type, const TmP &value) {
-  // Each global gets the whole fuel: the bound is per definition, not per run.
   norm_.refuel();
   Ctx empty;
   TmP checked_type = check_type(empty, type);

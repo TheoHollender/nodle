@@ -8,7 +8,6 @@ namespace nodle::types {
 
 namespace {
 
-// `class `C``, `function `f``, ...: how a message names a declaration.
 std::string describe(const ast::Declaration &decl) {
   if (const auto *fn = dynamic_cast<const ast::FunctionDecl *>(&decl)) {
     return "function `" + fn->fn.name + "`";
@@ -28,8 +27,6 @@ std::string describe(const ast::Declaration &decl) {
   throw std::logic_error("unknown declaration kind");
 }
 
-// Whether the whole proof of `lemma` is `use axiom()`. A `use axiom` that is
-// not the whole proof, or that has arguments, is an error.
 bool is_axiom(const ast::LemmaDecl &lemma, Diagnostics &diagnostics) {
   bool axiom = false;
   for (const auto &statement : lemma.statements) {
@@ -55,8 +52,7 @@ bool is_axiom(const ast::LemmaDecl &lemma, Diagnostics &diagnostics) {
   return axiom;
 }
 
-// The name a declaration adds, and its kind. Empty for a declaration that is
-// not checked, which gets a warning.
+// empty (with a warning) for declarations we don't check yet
 std::optional<std::pair<std::string, GlobalKind>>
 declared_name(const ast::Declaration &decl, Diagnostics &diagnostics) {
   if (const auto *fn = dynamic_cast<const ast::FunctionDecl *>(&decl)) {
@@ -85,8 +81,7 @@ declared_name(const ast::Declaration &decl, Diagnostics &diagnostics) {
 
 void Environment::add(const std::vector<const ast::Program *> &programs,
                       Diagnostics &diagnostics) {
-  // Pass 1: the names. A duplicate is left out of the later passes. An
-  // override adds no name: it refers to the function it overrides.
+  // Pass 1: names. Overrides don't add a name.
   std::vector<const ast::Declaration *> declared;
   std::vector<const ast::FunctionDecl *> overrides;
   for (const ast::Program *program : programs) {
@@ -100,14 +95,14 @@ void Environment::add(const std::vector<const ast::Program *> &programs,
     }
   }
 
-  // Pass 2: the classes.
+  // Pass 2: classes
   for (const ast::Declaration *decl : declared) {
     if (const auto *cls = dynamic_cast<const ast::ClassDecl *>(decl)) {
       define_class(*cls, diagnostics);
     }
   }
 
-  // Pass 3: everything else.
+  // Pass 3: the rest
   for (const ast::Declaration *decl : declared) {
     if (dynamic_cast<const ast::ClassDecl *>(decl) == nullptr) {
       define(*decl, diagnostics);

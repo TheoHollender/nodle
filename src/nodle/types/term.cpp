@@ -119,7 +119,6 @@ bool same_data(const core::ProjS &a, const core::ProjS &b) {
 }
 template <typename T> bool same_data(const T &, const T &) { return true; }
 
-// `a` and `b` hold the same kind of node.
 bool same_data(const Tm &a, const Tm &b) {
   return std::visit(
       [&b](const auto &x) {
@@ -196,7 +195,6 @@ private:
     return out + ")";
   }
 
-  // A name not already in scope, so that every variable prints unambiguously.
   std::string fresh(const std::string &name) {
     std::string result = name.empty() ? "_" : name;
     while (std::find(names_.begin(), names_.end(), result) != names_.end()) {
@@ -391,7 +389,6 @@ std::string nodle::types::to_string(const TmP &term,
 
 namespace {
 
-// `Node(x1, Node(x2, ... xn))`.
 template <typename Node>
 TmP nest_right(const std::vector<TmP> &xs,
                const std::optional<nodle::io::SourceLocation> &location) {
@@ -434,8 +431,6 @@ TmP nodle::types::tuple_type(
 
 namespace {
 
-// `term` with each child `c`, under `binds` more binders, replaced by
-// `f(c, binds)`.
 template <typename F> TmP map_children(const TmP &term, F &&f) {
   auto m = [&](const TmP &child, std::size_t binds = 0) {
     return f(child, binds);
@@ -520,7 +515,6 @@ template <typename F> TmP map_children(const TmP &term, F &&f) {
           [&](const core::ProveS &n) -> Tm::Node {
             return core::ProveS{m(n.fn)};
           },
-          // The leaves: no child.
           [&](const auto &leaf) -> Tm::Node { return leaf; },
       },
       term->node);

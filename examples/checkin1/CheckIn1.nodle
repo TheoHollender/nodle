@@ -36,6 +36,7 @@ override def sum(x: int, y: int): int =
     such that (x == 0)
     y
 prove equivalence
+    use rw(p1);
     use ZeroIsNeutral(y)
 
 // ---- Classes -------------------------------------------------------------

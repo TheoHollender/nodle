@@ -19,11 +19,6 @@ public:
   lexer::Token peek() const;
   void pop();
 
-  /**
-   * The error for a program that cannot go on at the current token:
-   * "unexpected `tok`" at that token, or "unexpected end of file" at the last
-   * token if there is none left.
-   */
   io::SyntaxError unexpected() const;
 };
 

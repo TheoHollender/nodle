@@ -15,8 +15,7 @@ namespace {
 using Binder = std::pair<std::string, TmP>;
 using BinderIt = std::vector<Binder>::const_iterator;
 
-// Wraps `body` in one `Node` per binder, the first binder outermost. `Node` is
-// `core::Pi`, `core::Lam` or `core::Sigma`.
+// first binder outermost
 template <typename Node>
 TmP wrap(BinderIt begin, BinderIt end, TmP body,
          const io::SourceLocation &loc) {
@@ -37,7 +36,6 @@ public:
     return std::move(result_);
   }
 
-  // `(A, B, C)` in a type position is a tuple type (see `tuple_type`).
   TmP type(const ast::Type &t) {
     if (const auto *tuple = dynamic_cast<const ast::ETuple *>(&t)) {
       return tuple_type(
@@ -47,12 +45,10 @@ public:
     return term(t);
   }
 
-  // Binds variables for its lifetime. Each binder's type is elaborated in the
-  // scope of the binders before it.
+  // RAII: binds the params for its lifetime
   class Binders {
   public:
     explicit Binders(ElabVisitor &visitor) : visitor_(visitor) {}
-    // Delegates so that the destructor still runs if a type fails.
     Binders(ElabVisitor &visitor, const ast::Params &params)
         : Binders(visitor) {
       for (const auto &param : params) {
@@ -83,8 +79,6 @@ public:
     std::vector<Binder> binders_;
   };
 
-  // Binds `params`. Each `such that` clause refines the last parameter it
-  // mentions, or the first one if it mentions none.
   void bind_params(Binders &binders, const ast::Params &params,
                    const ast::vec_ptr<ast::Expression> &clauses) {
     std::vector<std::vector<const ast::Expression *>> refinements(
@@ -106,7 +100,6 @@ public:
     }
   }
 
-  // `A and B and C` is `AndS A (AndS B C)`.
   TmP conjunction(const std::vector<const ast::Expression *> &clauses) {
     TmP result = type(*clauses.back());
     for (auto it = clauses.rbegin() + 1; it != clauses.rend(); ++it) {
@@ -117,7 +110,6 @@ public:
 
   // ==== Classes ====
 
-  // In the members of class `C`, a member `m` is `C.m self`.
   void enter_class(const std::string &class_name,
                    const std::vector<std::string> &members) {
     for (const auto &member : members) {
@@ -125,14 +117,11 @@ public:
     }
   }
 
-  // In the fields of class `C`, a mention of `C` is reported as recursive.
-  // `field` names the field being elaborated.
   void forbid_class(const std::string &class_name) {
     forbidden_class_ = class_name;
   }
   void set_field(std::string field) { field_ = std::move(field); }
 
-  // In the invariants of a class, derived `val`s and methods are inlined.
   void allow_inlining(const std::vector<const ast::ValDef *> &vals,
                       const std::vector<const ast::Function *> &methods) {
     for (const auto *val : vals) {
@@ -180,14 +169,12 @@ public:
 
   // ==== Tuples, fields, calls and follows ====
 
-  // `(a, b, c)` is a tuple (see `tuple_value`).
   void visit(const ast::ETuple &node) override {
     result_ =
         tuple_value(components(node, [this](const auto &e) { return term(e); }),
                     node.source_location);
   }
 
-  // Resolved by the checker from the type of the object.
   void visit(const ast::FieldAccess &node) override {
     const io::SourceLocation &loc = node.source_location;
     TmP object = term(*node.object);
@@ -203,20 +190,17 @@ public:
       result_ = builtin;
       return;
     }
-    // A constructor call leaves out the proofs of the invariants, which the
-    // checker finds.
+    // the checker fills in the invariant proofs
     if (TmP fn = constructor(node)) {
       result_ = make(core::ProveS{apply(fn, node.args, node.source_location)},
                      node.source_location);
       return;
     }
-    // So does a lemma call with the proofs of its `such that` clauses.
     TmP call = apply(term(*node.object), node.args, node.source_location);
     result_ =
         is_lemma(node) ? make(core::ProveS{call}, node.source_location) : call;
   }
 
-  // Whether `call` calls a lemma or an axiom.
   bool is_lemma(const ast::Call &call) const {
     const ast::Var *fn = called_global(call);
     if (fn == nullptr) {
@@ -227,7 +211,7 @@ public:
            (it->second == GlobalKind::Lemma || it->second == GlobalKind::Axiom);
   }
 
-  // `x follows P(args)` is `P x args`.
+  // x follows P(args) -> P x args
   void visit(const ast::Follows &node) override {
     const io::SourceLocation &loc = node.source_location;
     TmP property = resolve(node.property, loc);
@@ -272,7 +256,6 @@ private:
   std::unordered_map<std::string, const ast::Expression *> inline_vals_;
   std::unordered_map<std::string, const ast::Function *> inline_methods_;
 
-  // The components of `tuple`, each elaborated, in order.
   template <typename F>
   std::vector<TmP> components(const ast::ETuple &tuple, F elaborate) {
     if (tuple.values.empty()) {
@@ -325,7 +308,6 @@ private:
       return cmp(Cmp::Le, b, a);
     case ast::BinOp::And:
       return make(core::AndS{a, b}, loc);
-    // `!=`, `or` and `xor` are only boolean.
     case ast::BinOp::Neq:
       return negate(cmp(Cmp::Eq, a, b), loc);
     case ast::BinOp::Or:
@@ -345,7 +327,6 @@ private:
                 loc);
   }
 
-  // `e.2` is a projection, `e.x` is a field.
   static std::optional<std::size_t> tuple_index(const std::string &field,
                                                 const io::SourceLocation &loc) {
     bool digits = !field.empty() &&
@@ -362,7 +343,6 @@ private:
     }
   }
 
-  // The parameter that a `such that` clause refines.
   std::size_t refined_param(const ast::Expression &clause,
                             const ast::Params &params) {
     if (params.empty()) {
@@ -431,8 +411,7 @@ private:
     return make(core::App{make(core::Global{it->second}, loc), self(loc)}, loc);
   }
 
-  // A derived `val` is its initializer, a method is `fun (params) => body`.
-  // Each is removed while it is elaborated, so that it cannot inline itself.
+  // removed while elaborated so it can't inline itself
   TmP inline_member(const std::string &name, const io::SourceLocation &loc) {
     if (auto it = inline_vals_.find(name); it != inline_vals_.end()) {
       const ast::Expression *value = it->second;
@@ -486,7 +465,6 @@ private:
       return make(core::Zero{}, loc);
     }
     if (name == "succ" || name == "toInt") {
-      // Used without an argument: `fun (n: Nat) => succ(n)`.
       TmP n = make(core::Var{0}, loc);
       return make(
           core::Lam{"n", make(core::Nat{}, loc), nat_function(name, n, loc)},
@@ -495,7 +473,6 @@ private:
     return nullptr;
   }
 
-  // The `Var` called by `call`, unless it is a local or a member.
   const ast::Var *called_global(const ast::Call &call) const {
     const auto *fn = dynamic_cast<const ast::Var *>(call.object.get());
     if (fn == nullptr || is_local(fn->name) || members_.count(fn->name) != 0) {
@@ -504,9 +481,7 @@ private:
     return fn;
   }
 
-  // `succ(n)`, `toInt(n)` and `println(v)`, or null for any other call.
-  // `println` is left to the checker, which knows the type of `v`; a program
-  // may define its own instead.
+  // println is left to the checker since it needs the type of v
   TmP builtin_call(const ast::Call &call) {
     const ast::Var *fn = called_global(call);
     if (fn == nullptr) {
@@ -534,7 +509,6 @@ private:
                           : make(core::ToInt{n}, loc);
   }
 
-  // `C(args)` calls the constructor `C.mk`; null for any other call.
   TmP constructor(const ast::Call &call) {
     const ast::Var *fn = called_global(call);
     if (fn == nullptr) {
@@ -628,7 +602,6 @@ Definition function_definition(ElabVisitor &visitor, const ast::Function &fn) {
 }
 
 struct ClassMembers {
-  // The parameters, then the `val`s without initializer.
   std::vector<std::pair<std::string, const ast::Type *>> values;
   std::vector<const ast::Expression *> invariants;
   std::vector<const ast::ValDef *> derived;
@@ -681,8 +654,6 @@ ClassMembers class_members(const ast::ClassDecl &decl) {
   return members;
 }
 
-// Field `index` of a record with `count` fields: `Fst (Snd^index record)`, or
-// `Snd^index record` for the last field.
 TmP projection(TmP record, std::size_t index, std::size_t count,
                const io::SourceLocation &loc) {
   for (std::size_t i = 0; i < index; i++) {
@@ -691,7 +662,6 @@ TmP projection(TmP record, std::size_t index, std::size_t count,
   return index + 1 < count ? make(core::Fst{record}, loc) : record;
 }
 
-// `Pair x1 (Pair x2 ... xn)` where `xi` are the last `count` variables.
 TmP record_of_variables(std::size_t count, const io::SourceLocation &loc) {
   TmP record = make(core::Var{0}, loc);
   for (std::size_t i = 1; i < count; i++) {
@@ -763,8 +733,6 @@ TmP Elaborator::equivalence(const ast::Function &fn) {
                    visitor.type(*fn.conditions[i]));
   }
 
-  // `f(params)`: parameter i is under the parameters after it and the
-  // hypotheses.
   std::size_t count = fn.params.size(), skipped = fn.conditions.size();
   TmP call = make(core::Global{fn.name}, loc);
   for (std::size_t i = 0; i < count; i++) {
@@ -783,8 +751,7 @@ Elaborator::class_declaration(const ast::ClassDecl &decl) {
   const std::string &name = decl.name;
   ClassMembers members = class_members(decl);
 
-  // The fields, where each sees the ones before it and the class itself is
-  // forbidden. Proof fields get names that no source name can refer to.
+  // proof fields get names that can't clash with source names
   std::vector<Binder> fields;
   {
     ElabVisitor visitor(globals_, scope_);
@@ -816,7 +783,6 @@ Elaborator::class_declaration(const ast::ClassDecl &decl) {
                        record_of_variables(count, loc), loc),
        true});
 
-  // Every other member takes `self: C` first and sees the members by name.
   ElabVisitor visitor(globals_, scope_);
   visitor.enter_class(name, members.names());
   Binders self(visitor);

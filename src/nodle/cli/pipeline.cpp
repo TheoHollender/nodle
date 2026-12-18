@@ -20,14 +20,7 @@ void report(const io::SyntaxError &err, const io::SourceFile &file,
   }
 }
 
-/**
- * Lexes and parses `file`, calling the runners after each stage and stopping
- * at the first runner that returns false. A syntax error is printed to `err`
- * and sets `syntax_error`.
- *
- * @return the parsed program, or null if a runner stopped before parsing or
- * the file has a syntax error.
- */
+// Returns null if a runner stopped early or the file doesn't parse.
 std::unique_ptr<ast::Program> run_file(lexer::Lexer &lexer,
                                        const io::SourceFile::Ptr &file,
                                        const Runners &runners,
@@ -62,7 +55,6 @@ bool run_pipeline(const std::vector<io::SourceFile::Ptr> &files,
                   const Runners &runners, std::ostream &err) {
   lexer::Lexer lexer;
 
-  // Kept until the end so that runners may refer to earlier files' programs.
   std::vector<std::unique_ptr<ast::Program>> programs;
   bool syntax_error = false;
   for (const auto &file : files) {
@@ -70,12 +62,10 @@ bool run_pipeline(const std::vector<io::SourceFile::Ptr> &files,
       programs.push_back(std::move(program));
     }
   }
-  // The other files may depend on the ones that do not parse.
   if (syntax_error) {
     return false;
   }
 
-  // Every runner finishes, even after an earlier one has failed.
   bool success = true;
   for (const auto &runner : runners) {
     success &= runner->on_finish();

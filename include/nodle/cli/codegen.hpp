@@ -15,12 +15,8 @@
 
 namespace nodle::cli {
 
-/**
- * `-Ec` and `-o`: translates the files of the command line into one C++ file,
- * in `on_finish`. Under `--check`, only if the check of all files passed, and
- * with the checked types, so that proofs are erased; `check` must then run
- * before this runner.
- */
+// -Ec / -o. Under --check, only runs if the check passed (and erases proofs),
+// so the check runner must come first.
 struct CodegenCLI : public RunnerCLI {
 public:
   explicit CodegenCLI(std::shared_ptr<const CheckCLI> check = nullptr)
@@ -30,7 +26,6 @@ private:
   std::shared_ptr<const CheckCLI> check_;
   bool print_cpp_ = false;
   std::optional<std::string> output_path_;
-  // The programs of the files, in command-line order.
   std::vector<const nodle::ast::Program *> programs_;
 
   bool waits_for_check() const { return check_ && check_->enabled(); }

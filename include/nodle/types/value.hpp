@@ -13,23 +13,20 @@ namespace nodle::types {
 struct Val;
 using ValP = std::shared_ptr<const Val>;
 
-// The values of the free variables of a term: `Var i` is the i-th from the end.
+// Var i is the i-th from the end
 using Env = std::vector<ValP>;
 
-// A term waiting for the value of the variable it binds.
 struct Closure {
   Env env;
   TmP body;
 };
 
-// What a neutral value is stuck on.
 namespace head {
 
-// A variable, by de Bruijn level: 0 is the outermost binder.
+// de Bruijn level, 0 = outermost
 struct Var {
   std::size_t level;
 };
-// An opaque or unknown global.
 struct Global {
   std::string name;
 };
@@ -40,8 +37,7 @@ struct Oracle {
   ValP goal;
   std::shared_ptr<const Certificate> cert;
 };
-// Arithmetic or a test that does not compute: an operand is not a literal, or
-// the result is undefined in C++.
+// stuck: an operand isn't a literal, or the result is UB in C++
 struct IntArith {
   IntOp op;
   ValP lhs, rhs;
@@ -56,9 +52,7 @@ struct IntTest {
 using Head = std::variant<head::Var, head::Global, head::Axiom, head::Oracle,
                           head::IntArith, head::IntTest>;
 
-// An elimination waiting for the neutral value it applies to. Its arguments are
-// those of the term, in order, without the target: the argument of `App`, the
-// branches of `If`, the motive and cases of `NatRec`, all but the proof of `J`.
+// args = the term's arguments without the target
 enum class Elim { App, Fst, Snd, ToInt, If, NatRec, J };
 
 struct Elimination {
@@ -66,10 +60,8 @@ struct Elimination {
   std::vector<ValP> args;
 };
 
-// Applied from the first entry to the last.
 using Spine = std::vector<Elimination>;
 
-// The forms that never compute.
 enum class Ctor {
   Universe,
   Int,
@@ -112,8 +104,6 @@ struct IntLit {
 struct BoolLit {
   bool value;
 };
-// `Succ(n)`, `Eq(A, a, b)`, `Pair(a, b)`, ...: the arguments of the term, in
-// order.
 struct Con {
   Ctor ctor;
   std::vector<ValP> args;
@@ -134,7 +124,6 @@ template <typename T> ValP make_val(T node) {
   return std::make_shared<const Val>(Val{Val::Node(std::move(node))});
 }
 
-// The variable bound at `level`, as a value.
 ValP variable(std::size_t level);
 
 } // namespace nodle::types

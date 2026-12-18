@@ -13,8 +13,7 @@ void report(const KernelError &err, const GlobalEntry &entry,
   diagnostics.error(err.location.value_or(entry.location), err.what());
 }
 
-// The table in which `entry` is checked: `globals` itself, or for `C.mk` and
-// the projections of `C`, a copy in which `C` unfolds.
+// C.mk and the projections of C are checked with C unfolded
 Globals with_class_body(const Globals &globals, const GlobalEntry &entry) {
   Globals unfolded = globals;
   std::string class_name = entry.name.substr(0, entry.name.find('.'));

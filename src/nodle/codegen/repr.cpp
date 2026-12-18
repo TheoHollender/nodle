@@ -10,7 +10,6 @@ using namespace nodle::types;
 
 namespace {
 
-// Thrown with the reason a type has no C++ representation.
 struct NoRepr : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
@@ -22,7 +21,6 @@ public:
       : norm_(norm), classes_(classes), names_(std::move(names)) {}
 
 private:
-  // `f` of the body of `closure`, with its variable `name` bound.
   template <typename F>
   auto under(const std::string &name, const Closure &closure, F f) {
     ValP body = norm_.apply(closure, variable(names_.size()));
@@ -60,7 +58,7 @@ public:
     return false;
   }
 
-  // Empty for a proof.
+  // empty for a proof
   std::optional<std::string> repr(const ValP &type) {
     if (proof(type)) {
       return std::nullopt;
@@ -108,8 +106,7 @@ private:
                  " has no C++ representation: " + reason);
   }
 
-  // The representation of the body of `closure`. A body that depends on the
-  // variable, such as `Vec(n)`, is stuck on it and has none.
+  // e.g. Vec(n) depends on n, so no representation
   std::optional<std::string> dependent(const std::string &name,
                                        const Closure &closure) {
     return under(name, closure,
@@ -148,7 +145,6 @@ private:
     }
   }
 
-  // `n` for the type of the tuples of n components, `And(Eq(int, n, n), ..)`.
   static std::optional<long long> tuple_length(const val::Con &con) {
     const auto *length = con.args[0]->as<val::Con>();
     if (length == nullptr || length->ctor != Ctor::Eq) {
@@ -162,8 +158,6 @@ private:
     return a->value;
   }
 
-  // `std::tuple<...>` of the `length` components nested to the right in
-  // `values`. A tuple that is all proofs is erased before this.
   std::string tuple(const ValP &type, ValP values, long long length) {
     std::string list;
     for (long long i = 0; i < length; i++) {

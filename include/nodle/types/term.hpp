@@ -15,13 +15,12 @@ namespace nodle::types {
 struct Tm;
 using TmP = std::shared_ptr<const Tm>;
 
-// Defined in smt.hpp: what an `Oracle` was proved from.
 struct Certificate;
 
 enum class IntOp { Add, Sub, Mul, Div, Mod };
 enum class Cmp { Eq, Le, Lt };
 
-// Core terms, with de Bruijn indices. A binder's name is only for printing.
+// de Bruijn indices; binder names are only kept for printing
 namespace core {
 
 struct Var {
@@ -62,7 +61,6 @@ struct IntArith {
   IntOp op;
   TmP lhs, rhs;
 };
-// BEq, BLe, BLt: boolean tests on integers.
 struct IntTest {
   Cmp op;
   TmP lhs, rhs;
@@ -128,9 +126,8 @@ struct Oracle {
   std::shared_ptr<const Certificate> cert;
 };
 
-// Surface forms left by the elaborator. The checker resolves them from the
-// expected type: against `Type` they become `Eq`, `Le`, `Lt` or `And`, against
-// `Bool` they become `IntTest` or `If`.
+// Surface forms, resolved by the checker from the expected type
+// (Type -> Eq/Le/Lt/And, Bool -> IntTest/If).
 struct CmpS {
   Cmp op;
   TmP lhs, rhs;
@@ -139,8 +136,6 @@ struct AndS {
   TmP lhs, rhs;
 };
 
-// Resolved from the type of the object: `object.field` on a class `C` is
-// `C.field object`, and `tuple.index` is a chain of `Fst` and `Snd`.
 struct FieldS {
   TmP object;
   std::string field;
@@ -150,17 +145,14 @@ struct ProjS {
   std::size_t index;
 };
 
-// `fn` applied to a proof of each proposition its type still takes, which the
-// checker finds: a constructor call `C(args)` leaves the proofs of the
-// invariants of `C` out.
+// fn applied to the proofs its type still needs (e.g. class invariants in
+// C(args))
 struct ProveS {
   TmP fn;
 };
 
 } // namespace core
 
-// `std::visit(overloaded{[](const A &) {...}, [](const B &) {...}}, v)` is a
-// `match` with one case per lambda.
 template <typename... Cases> struct overloaded : Cases... {
   using Cases::operator()...;
 };
@@ -188,73 +180,33 @@ TmP make(T node, std::optional<io::SourceLocation> location = std::nullopt) {
       Tm{Tm::Node(std::move(node)), std::move(location)});
 }
 
-/**
- * `a op b` on literals, as the generated C++ computes it: `/` and `%` round
- * toward zero. Empty on division by zero and on overflow, where C++ is
- * undefined, so that the term stays stuck.
- */
+// Same semantics as the generated C++ (/ and % round toward zero). Empty on
+// div by zero or overflow so the term stays stuck.
 std::optional<long long> fold(IntOp op, long long a, long long b);
 
-/**
- * Structural equality, up to binder names and locations.
- */
+// Up to binder names and locations.
 bool same_term(const TmP &a, const TmP &b);
 
-/**
- * Whether the variable `index` occurs free in `term`.
- */
 bool mentions(const TmP &term, std::size_t index);
 
-/**
- * `term` with its free variables shifted up by `amount`, as under `amount`
- * more binders.
- */
 TmP shift(const TmP &term, std::size_t amount);
 
-/**
- * `term` with each subterm structurally equal to `pattern` replaced by
- * `with`, both over the free variables of `term` and shifted under its
- * binders. `count` grows by one per replacement.
- */
+// Replaces every occurrence of `pattern` (shifted under binders) by `with`.
 TmP replace(const TmP &term, const TmP &pattern, const TmP &with,
             std::size_t &count);
 
-/**
- * Every subterm of `term`, `term` itself first, each before its children, in
- * the order the children are stored. Subterms under a binder keep their
- * indices, relative to that binder.
- */
+// Pre-order. Subterms under binders keep their own indices.
 std::vector<TmP> subterms(const TmP &term);
 
-/**
- * Prints `term`, where `names` are the names of the free variables, innermost
- * last. A variable with no name prints as `#index`.
- */
+// `names` are the free variables, innermost last.
 std::string to_string(const TmP &term, std::vector<std::string> names = {});
 
-// ==== Tuples ====
-//
-// A tuple of n components is the pair (length, values). The length is the
-// proof `Refl(n)`, so that the type `Eq(int, n, n)` carries n: `t.k` reads it
-// from the type of `t` even when `t` is a variable, and codegen erases it like
-// any proof. The values are nested to the right:
-//
-//     (a, b, c)  is  Pair(Refl(3), Pair(a, Pair(b, c)))
-//     (A, B, C)  is  And(Eq(int, 3, 3), And(A, And(B, C)))
-//
-// Since the length is stored, a nested tuple stays one component, and so does
-// a component whose type is itself a pair type, such as a refinement.
+// Tuples: (a, b, c) is Pair(Refl(3), Pair(a, Pair(b, c))). Storing the length
+// as Refl(n) lets `t.k` read it from the type even when t is a variable.
 
-/**
- * The tuple of `values`, which must not be empty.
- */
 TmP tuple_value(const std::vector<TmP> &values,
                 const std::optional<io::SourceLocation> &location = {});
 
-/**
- * The type of the tuples whose components have the types `types`, which must
- * not be empty.
- */
 TmP tuple_type(const std::vector<TmP> &types,
                const std::optional<io::SourceLocation> &location = {});
 

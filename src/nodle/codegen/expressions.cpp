@@ -79,8 +79,7 @@ public:
                        "run-time values");
   }
 
-  // `A -> B` is a std::function. A named binder can make the codomain depend
-  // on its value, as in `forall (n: int). Vec(n)`.
+  // forall (n: int). Vec(n) can make the codomain depend on the binder
   void visit(const Forall &node) override {
     if (!node.is_arrow()) {
       visit_other(node);
@@ -169,7 +168,6 @@ public:
     result_ = translate(*node.object) + "." + node.field;
   }
 
-  // The arguments of erased parameters are dropped.
   void visit(const Call &node) override {
     const std::vector<bool> *erased = erased_params(*node.object);
     std::string list;
@@ -192,9 +190,7 @@ public:
   void visit(const Follows &node) override { not_compiled(node, "`follows`"); }
   void visit(const Forall &node) override { not_compiled(node, "`forall`"); }
   void visit(const Exists &node) override { not_compiled(node, "`exists`"); }
-  // The parameter types are explicit, and C++ deduces the result type.
-  // Inside a class, lambdas capture `this` explicitly: C++20 deprecates its
-  // implicit capture by `[=]`.
+  // capture `this` explicitly, implicit capture via [=] is deprecated in C++20
   void visit(const Lambda &node) override {
     nodle::codegen::Scope body = scope_;
     for (const auto &param : node.params) {
@@ -221,8 +217,6 @@ private:
   nodle::codegen::Scope scope_;
   std::string result_;
 
-  // Whether each parameter of the callee `object` is erased; null if none is
-  // or the callee is not known.
   const std::vector<bool> *erased_params(const Expression &object) const {
     if (scope_.callees == nullptr) {
       return nullptr;
@@ -260,12 +254,10 @@ private:
     return it == scope_.callees->erased.end() ? nullptr : &it->second;
   }
 
-  // Whether `var` names a global rather than a parameter or a field.
   bool is_global(const Var &var) const {
     return scope_.callees != nullptr && !scope_.locals.contains(var.name);
   }
 
-  // `var`, or the C++ name of the global it names.
   std::string cpp_name(const Var &var) const {
     if (is_global(var)) {
       auto it = scope_.callees->names.find(var.name);
@@ -276,8 +268,6 @@ private:
     return var.name;
   }
 
-  // The function `call` calls: for an overridden function, the
-  // implementation the checker chose for this call.
   std::string callee(const Call &call) {
     const auto *var = dynamic_cast<const Var *>(call.object.get());
     if (var != nullptr && is_global(*var)) {

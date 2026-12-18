@@ -38,29 +38,23 @@ std::string indent(const std::string &text) {
   return indented;
 }
 
-// Declarations that exist only for the proof system: they produce no code. An
-// axiom declaration joins this list when it is added to the AST.
+// proof-only declarations, no code generated
 bool is_erased(const Declaration &decl) {
   return dynamic_cast<const LemmaDecl *>(&decl) != nullptr ||
          dynamic_cast<const PropertyDecl *>(&decl) != nullptr;
 }
 
-// Class members that are proofs: `such that` invariants and `prove`
-// statements.
 bool is_erased(const Member &member) {
   return dynamic_cast<const SuchThat *>(&member) != nullptr ||
          dynamic_cast<const Prove *>(&member) != nullptr;
 }
 
-// A field that the constructor takes: a parameter of the class, or a `val`
-// without an initializer.
+// constructor fields: class params and vals without initializer
 struct Value {
   std::string name;
   const Type *type;
 };
 
-// The values of `cls`, in the order of the arguments of its constructor: the
-// parameters, then the `val`s without an initializer.
 std::vector<Value> values(const ClassDecl &cls) {
   std::vector<Value> result;
   for (const auto &param : cls.params) {
@@ -74,8 +68,6 @@ std::vector<Value> values(const ClassDecl &cls) {
   return result;
 }
 
-// The number of arguments of the constructor of `cls`: its values, then a
-// proof of each invariant.
 std::size_t constructor_arity(const ClassDecl &cls) {
   std::size_t arity = values(cls).size();
   for (const auto &member : cls.members) {
@@ -84,8 +76,6 @@ std::size_t constructor_arity(const ClassDecl &cls) {
   return arity;
 }
 
-// The C++ name of implementation `k` of the overridden function `name`: the
-// original definition for 0, else the k-th override.
 std::string implementation_name(const std::string &name, std::size_t k) {
   return k == 0 ? name + "_base" : name + "_override_" + std::to_string(k);
 }
@@ -119,7 +109,6 @@ public:
     std::string classes;
     std::string functions;
     bool has_main = false;
-    // The number of overrides of each function so far.
     std::map<std::string, std::size_t> overrides;
 
     for (const Program *program : programs_) {
@@ -129,9 +118,7 @@ public:
           classes += "\n" + translate_class(*cls);
         } else if (const auto *fn =
                        dynamic_cast<const FunctionDecl *>(decl.get())) {
-          // An overridden function `f` has one C++ function per
-          // implementation: `f_base`, then `f_override_k` for its k-th
-          // override, which `prove equivalence` checks against `f`.
+          // f_base + one f_override_k per override
           std::string name = fn->fn.name;
           if (fn->fn.is_override) {
             name = implementation_name(name, ++overrides[name]);
@@ -184,7 +171,6 @@ private:
   ClassNames classes_;
   Callees callees_;
 
-  // The checked signature of global `name`, if the check ran and covered it.
   std::optional<Signature> checked(const std::string &name,
                                    std::size_t arity) const {
     if (types_ == nullptr) {
@@ -193,7 +179,6 @@ private:
     return types_->signature(name, arity);
   }
 
-  // An overridden function `f` is `f_base` in C++.
   void collect_overridden() {
     for (const Program *program : programs_) {
       for (const auto &decl : program->decls) {
@@ -205,7 +190,6 @@ private:
     }
   }
 
-  // The parameters each callee erases.
   void collect_erased_params() {
     for (const Program *program : programs_) {
       for (const auto &decl : program->decls) {
@@ -232,14 +216,13 @@ private:
     }
   }
 
-  // A method `m` called on an object is looked up by its name alone, which
-  // is ambiguous if two classes erase different parameters of their `m`.
+  // methods are looked up by name only: ambiguous if two classes erase
+  // different params of the same method
   void collect_method(const std::string &cls, const Function &fn) {
     auto sig = checked(cls + "." + fn.name, fn.params.size() + 1);
     if (!sig) {
       return;
     }
-    // the first parameter is `self`
     std::vector<bool> erased = sig->erased();
     erased.erase(erased.begin());
     callees_.erased[cls + "." + fn.name] = erased;
@@ -250,8 +233,6 @@ private:
     }
   }
 
-  // The C++ type of `type`, from its checked form `checked` when there is
-  // one, which must not be erased.
   std::string type_text(const Type &type, const Repr *checked) const {
     if (checked == nullptr) {
       return cpp_type(type, classes_);
@@ -262,9 +243,7 @@ private:
     return checked->text;
   }
 
-  // `R f(A a, B b)`, without the erased parameters; empty if the result is
-  // erased. The parameters of `sig` start at `offset`: a method takes `self`
-  // first. `name` replaces the name of `fn` if it is not empty.
+  // empty if the result itself is erased; methods take `self` first
   std::optional<std::string> signature(const Function &fn,
                                        const std::optional<Signature> &sig,
                                        std::size_t offset = 0,
@@ -290,7 +269,6 @@ private:
     return Scope{classes_, &callees_, class_name, std::move(locals)};
   }
 
-  // `head` and the body of `fn`. `members` are the fields of its class.
   std::string definition(const std::string &head, const Function &fn,
                          const std::string &class_name,
                          std::set<std::string> members) const {
@@ -319,8 +297,6 @@ private:
       }
     }
 
-    // The values come first, so that a `val` initializer may read any of
-    // them.
     std::optional<Signature> constructor =
         checked(cls.name + ".mk", constructor_arity(cls));
     for (std::size_t i = 0; i < all.size(); i++) {

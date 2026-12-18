@@ -81,7 +81,6 @@ private:
   std::shared_ptr<std::optional<int>> ref_debug_string_padding_;
 };
 
-// A location as a key of an ordered map: its file and its span.
 using LocationKey =
     std::tuple<const SourceFile *, std::uint32_t, std::uint32_t>;
 

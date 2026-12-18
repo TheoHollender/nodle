@@ -15,14 +15,10 @@ namespace nodle::types {
 
 namespace {
 
-// A term that z3 cannot express.
 struct Untranslatable {};
 
-/**
- * Translates quoted terms over a context to z3, for one query. `depth` is the
- * number of binders between the context and the term: a variable bound by one
- * of them is untranslatable.
- */
+// `depth` = binders between the context and the term; those vars can't be
+// translated.
 class Translator {
 public:
   Translator(z3::context &c, const Ctx &ctx) : c_(c), ctx_(ctx) {
@@ -52,7 +48,6 @@ public:
     throw Untranslatable{};
   }
 
-  // The values of the variables of the context in `model`, outermost first.
   std::string counterexample(const z3::model &model) const {
     std::string result;
     for (const auto &[level, var] : vars_) {
@@ -75,7 +70,6 @@ public:
 private:
   z3::context &c_;
   const Ctx &ctx_;
-  // The names of the variables of the context, unique.
   std::vector<std::string> names_;
   std::map<std::size_t, z3::expr> vars_;
   std::map<std::string, z3::expr> opaque_;
@@ -136,8 +130,7 @@ private:
     return opaque(t, depth, false);
   }
 
-  // `a / b` rounded toward zero, as in C++; z3's `div` rounds down for a
-  // positive divisor. By zero it is unspecified, as C++ is undefined there.
+  // C++ rounds toward zero, z3's div doesn't
   static z3::expr quotient(const z3::expr &a, const z3::expr &b) {
     z3::expr abs_a = z3::ite(a >= 0, a, -a);
     z3::expr abs_b = z3::ite(b >= 0, b, -b);
@@ -164,8 +157,7 @@ private:
     return it->second;
   }
 
-  // One constant per normal form: two terms with the same normal form have
-  // the same value.
+  // same normal form -> same constant
   z3::expr opaque(const TmP &t, std::size_t depth, bool is_int) {
     for (std::size_t i = 0; i < depth; i++) {
       if (mentions(t, i)) {
@@ -197,8 +189,7 @@ struct Smt::Impl {
 
   Impl(Normalizer &norm, unsigned rlimit) : norm(norm), rlimit(rlimit) {}
 
-  // The facts that the hypothesis `value : type` at `level` gives: itself if
-  // it translates, else those of its parts if it is a pair.
+  // pairs are split into their components if the whole thing doesn't translate
   void collect(Translator &translator, const Ctx &ctx, std::size_t level,
                const ValP &value, const ValP &type,
                std::vector<std::pair<std::size_t, z3::expr>> &facts) {

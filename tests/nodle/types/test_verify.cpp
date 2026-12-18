@@ -43,7 +43,6 @@ protected:
     return result;
   }
 
-  // The normal form of the global `name`, printed.
   std::string value_of(const std::string &name) {
     Normalizer norm(globals_);
     return to_string(

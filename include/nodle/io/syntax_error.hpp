@@ -9,10 +9,7 @@
 
 namespace nodle::io {
 
-/**
- * A file that does not lex or parse. `location` is where it goes wrong, or
- * empty when the file has nothing to point at, such as an empty file.
- */
+// `location` is empty when there's nothing to point at (e.g. empty file).
 struct SyntaxError : public std::runtime_error {
   SyntaxError(std::optional<SourceLocation> location,
               const std::string &message)

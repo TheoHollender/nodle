@@ -18,13 +18,11 @@ using nodle::io::SourceLocation;
 
 namespace {
 
-// The whole C++ file generated for `source`.
 std::string translation(const std::string &source) {
   return to_cpp(*parser_test::parse_source(source));
 }
 
-// The code generated inside `namespace nodle_program`, without the blank
-// lines around it.
+// what's inside namespace nodle_program
 std::string user_code(const std::string &source) {
   const std::string code = translation(source);
   const std::string begin = "namespace nodle_program {\n";

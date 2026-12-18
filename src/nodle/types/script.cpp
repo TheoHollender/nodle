@@ -18,7 +18,6 @@ namespace nodle::types {
 
 namespace {
 
-// The `prove` clause of a lemma, or null if it has none.
 const ast::Prove *prove_clause(const ast::LemmaDecl &lemma) {
   for (const auto &member : lemma.statements) {
     if (const auto *prove = dynamic_cast<const ast::Prove *>(member.get())) {
@@ -35,14 +34,12 @@ std::size_t precondition_count(const ast::LemmaDecl &lemma) {
       });
 }
 
-// A proof script: its `use`s, and where its goal is stated.
 struct Script {
   const ast::Proof *uses = nullptr;
   const io::SourceLocation *goal = nullptr;
 };
 
-// The proof of a lemma, of a `prove` member of a class, or of the equivalence
-// of an override. Empty if none.
+// lemma, prove member, or override equivalence
 std::optional<Script> script_of(const GlobalEntry &entry) {
   if (entry.overriding != nullptr) {
     return Script{&*entry.overriding->equivalence,
@@ -56,7 +53,6 @@ std::optional<Script> script_of(const GlobalEntry &entry) {
   return Script{&prove->proof, &prove->goal->source_location};
 }
 
-// Whether `proof` has a `use name(...)`.
 bool uses(const ast::Proof &proof, const std::string &name) {
   return std::any_of(proof.begin(), proof.end(),
                      [&](const auto &use) { return use->name == name; });
@@ -67,15 +63,14 @@ bool uses(const ast::Proof &proof, const std::string &name) {
   throw TypeError(location, message);
 }
 
-// A `let hK = M args proofs` of the proof term, under the binders before it.
+// let hK = M args proofs
 struct Step {
   std::string name;
   TmP type;
   TmP value;
 };
 
-// The number of `such that` clauses of `decl`, and of its value fields: its
-// parameters and its `val`s without initializer.
+// (#invariants, #value fields)
 std::pair<std::size_t, std::size_t> class_shape(const ast::ClassDecl &decl) {
   std::size_t invariants = 0, values = decl.params.size();
   for (const auto &member : decl.members) {
@@ -85,8 +80,7 @@ std::pair<std::size_t, std::size_t> class_shape(const ast::ClassDecl &decl) {
   return {invariants, values};
 }
 
-// `record.index` among `count` fields: `Fst (Snd^index record)`, or
-// `Snd^index record` for the last one.
+// Fst (Snd^index record), or just Snd^index for the last field
 TmP component(TmP record, std::size_t index, std::size_t count) {
   for (std::size_t i = 0; i < index; i++) {
     record = make(core::Snd{record});
@@ -94,19 +88,14 @@ TmP component(TmP record, std::size_t index, std::size_t count) {
   return index + 1 < count ? make(core::Fst{record}) : record;
 }
 
-// A goal of a proof script. The script works on the first open goal; a
-// `natprove` replaces it with its cases, whose proofs `combine` turns into
-// one of the goal.
+// natprove/rw replace a goal by sub-goals; `combine` rebuilds its proof.
 struct Goal {
-  // Where the goal comes from: empty for the statement, `succ`, `succ.zero`...
+  // "", "succ", "succ.zero"...
   std::string label;
   Ctx ctx;
   ValP type;
-  // The `let`s of the steps on this goal, after the binders of `ctx`.
   std::vector<Step> steps;
-  // Once closed by a fact: its proof, under the steps.
   TmP proof;
-  // Once split: its cases, and the proof of the goal from theirs.
   std::vector<std::size_t> cases;
   std::function<TmP(const std::vector<TmP> &)> combine;
 
@@ -119,8 +108,7 @@ struct Goal {
   }
 };
 
-// The binders that a case of `natprove` adds to the context of its goal, and
-// the `fun`s around its proof.
+// binders added by a natprove case (and the lambdas around its proof)
 struct Intro {
   Ctx ctx;
   std::vector<std::pair<std::string, TmP>> binders;
@@ -130,11 +118,8 @@ struct Intro {
     ctx = ctx.bind(name, type);
   }
 
-  // The last variable bound.
   ValP last() const { return ctx.env.back(); }
 
-  // Binds the parameters of the Π type `type`, `names` in order; returns
-  // what remains.
   ValP intro(Normalizer &norm, ValP type,
              const std::vector<std::string> &names) {
     for (const std::string &name : names) {
@@ -155,8 +140,6 @@ struct Intro {
 
 class ScriptBuilder {
 public:
-  // `globals` sees each class as opaque, as the source does; `unfolded` sees
-  // its body (see `unfold_classes`).
   ScriptBuilder(const Environment &env, const Globals &globals,
                 const Globals &unfolded, Smt &smt)
       : env_(env), globals_(globals), unfolded_(unfolded), smt_(smt),
@@ -165,13 +148,11 @@ public:
   TmP build(const GlobalEntry &entry) {
     const TmP &statement = globals_.at(entry.name).type;
 
-    // The parameters and the hypotheses, as the binders of the proof term.
     std::vector<std::pair<std::string, TmP>> binders;
     TmP type = statement;
     Ctx ctx;
     ValP goal = checker_.eval(ctx, statement);
-    // A lemma binds its parameters and hypotheses, and so does an override;
-    // a `prove` member of a class binds `self`, then its invariants.
+    // prove members bind `self` (then its invariants)
     std::size_t arity = 1;
     if (entry.lemma != nullptr) {
       arity = entry.lemma->params.size() + precondition_count(*entry.lemma);
@@ -195,7 +176,6 @@ public:
     }
 
     Script script = *script_of(entry);
-    // A failure from here on shows the facts known at that point.
     try {
       for (const auto &use : *script.uses) {
         if (open_.empty()) {
@@ -204,7 +184,6 @@ public:
         step(*use);
         close_established();
       }
-      // The goals left must follow from their facts.
       while (!open_.empty()) {
         Goal &current = goals_[open_.front()];
         current.proof = checker_.prove(current.ctx, current.type);
@@ -236,18 +215,13 @@ private:
   const Globals &unfolded_;
   Smt &smt_;
   Checker checker_;
-  // Every goal of the script, the statement first; the open ones, in the
-  // order the script proves them.
   std::vector<Goal> goals_;
   std::deque<std::size_t> open_;
-  // For a `prove` member: its class.
   const ast::ClassDecl *owner_ = nullptr;
   std::size_t uses_ = 0;
 
-  // The goal the steps work on.
   Goal &current() { return goals_[open_.front()]; }
 
-  // Closes the first goals while their facts prove them.
   void close_established() {
     while (!open_.empty()) {
       Goal &goal = current();
@@ -259,7 +233,6 @@ private:
     }
   }
 
-  // The proof of the goal `index`, closed: under the binders of its context.
   TmP proof_of(std::size_t index) const {
     const Goal &goal = goals_[index];
     TmP body = goal.proof;
@@ -276,7 +249,6 @@ private:
     return body;
   }
 
-  // The lemma that `use` names.
   const GlobalEntry &used_lemma(const ast::Use &use) const {
     const io::SourceLocation &loc = use.source_location;
     const GlobalEntry *used = env_.find(use.name);
@@ -292,9 +264,7 @@ private:
     return *used;
   }
 
-  // The invariants of `self`, the only variable, as the facts `inv1`...: the
-  // last components of its record, read with the class unfolded. The opaque
-  // view of the class used for the rest cannot see them.
+  // Invariants of `self` as facts inv1, inv2... (needs the unfolded class)
   void bind_invariants(const ast::ClassDecl &owner) {
     auto [invariants, values] = class_shape(owner);
     std::size_t count = values + invariants;
@@ -302,7 +272,6 @@ private:
     ValP record = current().ctx.env[0];
     ValP type = norm.eval({}, make(core::Global{owner.name}));
     for (std::size_t i = 0; i < count; i++) {
-      // The type of component i, and of the record of the ones after it.
       ValP field_type = type;
       if (i + 1 < count) {
         const auto *sigma = type->as<val::Sigma>();
@@ -320,8 +289,6 @@ private:
     }
   }
 
-  // What is known: each variable and fact of the context of the current goal
-  // with its type, then the goal, as the notes of a diagnostic.
   std::vector<std::string> context() {
     if (open_.empty()) {
       return {"note: every goal is already established"};
@@ -344,13 +311,10 @@ private:
     return lines;
   }
 
-  // The variable at `level`, as a term in the context of the current goal.
   TmP var(std::size_t level) {
     return make(core::Var{current().ctx.level() - 1 - level});
   }
 
-  // `let name: type = term`, a new fact for the steps after it. The K-th
-  // `use` is named `hK`.
   void bind(const TmP &term, const ValP &type, std::string name = "") {
     if (name.empty()) {
       name = "h" + std::to_string(++uses_);
@@ -362,7 +326,6 @@ private:
     goal.ctx = goal.ctx.define(name, type, value);
   }
 
-  // `use z3()`: the current goal, proved by z3 from the facts in context.
   void z3_step(const ast::Use &use) {
     const io::SourceLocation &loc = use.source_location;
     if (!use.args.empty()) {
@@ -388,14 +351,9 @@ private:
     bind(make(core::Oracle{goal_term, result.cert}, loc), type);
   }
 
-  // `use natprove(n)`: the current goal by induction on the variable `n`, of
-  // type `int` or `Nat`. The facts that mention `n` are reverted, so that each
-  // case states them of its own value of `n`. The cases replace the goal:
-  //
-  // - `zero`: the goal and these facts at `n = 0`;
-  // - `succ`: at `n + 1`, from `0 <= n` and `ih`, the goal at `n` under its
-  //   facts at `n` (`succ(n)` from `ih` alone for a `Nat`);
-  // - `pred`, for an `int` only: at `n - 1`, from `n <= 0` and `ih`.
+  // Induction on an int/Nat variable. Facts mentioning n are reverted into the
+  // motive so each case gets them at its own n. Cases: zero, succ (n + 1) and
+  // for ints pred (n - 1).
   void natprove_step(const ast::Use &use) {
     const io::SourceLocation &loc = use.source_location;
     if (use.args.size() != 1) {
@@ -403,13 +361,12 @@ private:
     }
     Normalizer &norm = checker_.normalizer();
     std::size_t index = open_.front();
-    // Copies: `goals_` grows below.
+    // copies, goals_ grows below
     Ctx ctx = goals_[index].ctx;
     ValP goal = goals_[index].type;
     std::string label = goals_[index].label;
     std::size_t size = ctx.level();
 
-    // The variable, bound in the context and not defined by a step.
     Elaborator elaborator(env_.names(), ctx.names);
     if (owner_ != nullptr) {
       elaborator.enter_class(*owner_);
@@ -433,7 +390,6 @@ private:
     bool is_nat = con->ctor == Ctor::Nat;
     std::string name = ctx.names[level];
 
-    // The facts after `n` that mention it, or one of them.
     std::vector<bool> reverted(size, false);
     reverted[level] = true;
     std::vector<std::size_t> facts;
@@ -447,7 +403,7 @@ private:
       }
     }
 
-    // The motive `fun (n) => Π(facts of n). goal of n`, over `ctx`.
+    // motive: fun n => Pi(facts of n). goal of n
     Env env = ctx.env;
     std::size_t depth = size;
     env[level] = variable(depth++);
@@ -468,16 +424,14 @@ private:
     TmP motive = make(core::Lam{name, target_type, body}, loc);
     ValP motive_value = norm.eval(ctx.env, motive);
 
-    // In the cases, the reverted variable and facts keep their old values,
-    // under names that the script cannot write.
+    // old n and its facts stay around but get unwritable names
     Ctx base = ctx;
     for (std::size_t i = level; i < size; i++) {
       if (reverted[i]) {
-        base.names[i] += "✝";
+        base.names[i] += "_old";
       }
     }
 
-    // A case: its binders, then the facts at `at(case)`, then its goal.
     std::vector<Intro> intros;
     auto open_case = [&](const std::string &name_of_case, Intro intro,
                          const ValP &at) {
@@ -488,7 +442,6 @@ private:
       goals_.push_back(Goal::open(case_label, intro.ctx, type));
       return goals_.size() - 1;
     };
-    // `k op 1`, for the last variable `k` of `intro`.
     auto shifted = [&](const Intro &intro, IntOp op) {
       return norm.eval(
           intro.ctx.env,
@@ -522,7 +475,6 @@ private:
       }
     }
 
-    // `rec motive cases n facts`, over `ctx`.
     Goal &split = goals_[index];
     split.cases = cases;
     split.combine = [intros, motive, is_nat, level, size, facts,
@@ -554,11 +506,8 @@ private:
     open_.insert(open_.begin(), cases.begin(), cases.end());
   }
 
-  // `use rw(h, X)`: from `h: u == v` and the fact `X`, the fact `X` with each
-  // `u` replaced by `v`. It takes the name of `X`, which is renamed `X✝`.
-  // `use rw(h)`: the current goal becomes the goal with each `u` replaced by
-  // `v`. Both are a `J` on `h`, whose motive is the fact or goal with `u`
-  // abstracted.
+  // rw(h, X): rewrite u -> v in fact X (h : u == v). rw(h): same on the goal.
+  // Both are a J on h.
   void rw_step(const ast::Use &use) {
     const io::SourceLocation &loc = use.source_location;
     if (use.args.empty() || use.args.size() > 2) {
@@ -566,7 +515,7 @@ private:
     }
     Normalizer &norm = checker_.normalizer();
     std::size_t index = open_.front();
-    // Copies: `goals_` grows below.
+    // copies, goals_ grows below
     Ctx ctx = goals_[index].ctx;
     std::size_t size = ctx.level();
     Elaborator elaborator(env_.names(), ctx.names);
@@ -584,7 +533,7 @@ private:
     TmP u = norm.quote(size, eq_con->args[1]);
     TmP v = norm.quote(size, eq_con->args[2]);
 
-    // `fun b (e: from == b) => target with each u as b`, a motive of `J`.
+    // J motive: fun b (e: from == b) => target[u := b]
     auto motive = [&](const ValP &target, const TmP &from) {
       std::size_t count = 0;
       TmP body = replace(shift(norm.quote(size, target), 2), shift(u, 2),
@@ -605,19 +554,17 @@ private:
       TmP proof = make(core::J{type, u, p, fact.term, v, eq.term}, loc);
       ValP rewritten = norm.app(norm.app(norm.eval(ctx.env, p), eval(ctx, v)),
                                 checker_.eval(ctx, eq.term));
-      // A fact named in the script keeps its name.
       std::string name;
       if (const auto *var = fact.term->as<core::Var>()) {
         std::size_t level = size - 1 - var->index;
         name = ctx.names[level];
-        current().ctx.names[level] += "✝";
+        current().ctx.names[level] += "_old";
       }
       bind(proof, rewritten, name);
       return;
     }
 
-    // The goal `G` from a proof `q` of `G'`, its rewrite: `J` from `v` back
-    // to `u`, along `h` reversed.
+    // For the goal we need the other direction: J from v back to u.
     const ValP goal = goals_[index].type;
     ValP p = norm.eval(ctx.env, motive(goal, u));
     ValP rewritten =
@@ -711,13 +658,11 @@ private:
   }
 };
 
-// The cycles of `use`s among the lemmas of `env`, each reported once.
 class ProofCycles {
 public:
   ProofCycles(const Environment &env, Diagnostics &diagnostics)
       : env_(env), diagnostics_(diagnostics) {}
 
-  // Reports the cycles; returns the lemmas on one.
   std::vector<bool> run() {
     const auto &entries = env_.globals();
     for (std::size_t i = 0; i < entries.size(); i++) {
@@ -798,7 +743,6 @@ CheckedGlobal prove_lemma(const GlobalEntry &entry, const Environment &env,
                           const Globals &globals, const Globals &unfolded,
                           Smt &smt) {
   TmP value = ScriptBuilder(env, globals, unfolded, smt).build(entry);
-  // The kernel replays each `Oracle` from the hypotheses it lists.
   Tactics tactics;
   tactics.verify = [&smt](const Ctx &ctx, const ValP &goal,
                           const Certificate *cert) {
@@ -819,8 +763,6 @@ ProofStats check_proofs(const Environment &env, Globals &globals,
   ProofStats stats;
   const auto &entries = env.globals();
 
-  // Only the statements of lemmas are needed, so the copy does not see the
-  // proofs stored below.
   Globals unfolded = unfold_classes(env, globals);
   Normalizer norm(unfolded);
   Smt smt(norm, rlimit);
@@ -828,8 +770,6 @@ ProofStats check_proofs(const Environment &env, Globals &globals,
   for (std::size_t i = 0; i < entries.size(); i++) {
     const GlobalEntry &entry = entries[i];
     auto it = globals.find(entry.name);
-    // An axiom has no proof. In a lemma, a `use axiom()` that is not the
-    // whole proof is reported by the environment.
     std::optional<Script> script = script_of(entry);
     if (entry.kind != GlobalKind::Lemma || !script || it == globals.end() ||
         circular[i] ||

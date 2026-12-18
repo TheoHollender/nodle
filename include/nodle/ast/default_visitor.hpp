@@ -5,14 +5,8 @@
 
 namespace nodle::ast {
 
-/**
- * A visitor that sends every node to `visit_other`, so that a pass only
- * overrides the `visit` methods of the nodes it handles.
- */
+// Every node goes to visit_other unless overridden.
 struct DefaultVisitor : public Visitor {
-  /**
-   * Called for every node whose `visit` method is not overridden.
-   */
   virtual void visit_other(const Node &node) = 0;
 
   // Expressions

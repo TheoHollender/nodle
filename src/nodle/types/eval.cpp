@@ -9,7 +9,6 @@ ValP nodle::types::variable(std::size_t level) {
 
 namespace {
 
-// Only reached on a term that is not well typed.
 [[noreturn]] void ill_typed(const std::string &message) {
   throw KernelError(std::nullopt, message);
 }
@@ -22,13 +21,11 @@ ValP con(Ctor ctor, std::vector<ValP> args = {}) {
   return make_val(val::Con{ctor, std::move(args)});
 }
 
-// The arguments of `v` if it is built by `ctor`, else null.
 const std::vector<ValP> *args_of(const ValP &v, Ctor ctor) {
   const auto *c = v->as<val::Con>();
   return c != nullptr && c->ctor == ctor ? &c->args : nullptr;
 }
 
-// `n` with one more elimination applied to it.
 ValP push(const val::Neutral &n, Elim kind, std::vector<ValP> args = {}) {
   Spine spine = n.spine;
   spine.push_back({kind, std::move(args)});
@@ -69,7 +66,6 @@ ValP int_test(Cmp op, ValP a, ValP b) {
   return neutral(head::IntTest{op, std::move(a), std::move(b)});
 }
 
-// `toInt(succ(n))` is `toInt(n) + 1`, computed without recursion.
 ValP to_int(ValP n) {
   long long succs = 0;
   while (const auto *pred = args_of(n, Ctor::Succ)) {
@@ -163,7 +159,6 @@ ValP Normalizer::eval(const Env &env, const TmP &term) {
 
   auto ev = [&](const TmP &t) { return eval(env, t); };
   auto close = [&](const TmP &body) { return Closure{env, body}; };
-  // The checker replaces the surface forms before anything is evaluated.
   auto surface = [&](const auto &) -> ValP {
     throw KernelError(term->location,
                       "surface form reached the kernel: " + to_string(term));
@@ -208,7 +203,6 @@ ValP Normalizer::eval(const Env &env, const TmP &term) {
           [&](const core::BoolLit &n) {
             return make_val(val::BoolLit{n.value});
           },
-          // Only the branch taken is evaluated.
           [&](const core::If &n) -> ValP {
             ValP cond = ev(n.cond);
             if (const auto *b = cond->as<val::BoolLit>()) {
@@ -361,7 +355,6 @@ TmP Normalizer::quote(std::size_t level, const ValP &value) {
     }
     return ts;
   };
-  // The body of a closure, with its variable bound to a fresh one.
   auto under = [&](const Closure &c) {
     return quote(level + 1, apply(c, variable(level)));
   };
@@ -412,8 +405,7 @@ TmP Normalizer::quote(std::size_t level, const ValP &value) {
       value->node);
 }
 
-// Evaluation is eager and there is no η, so two values are convertible exactly
-// when their normal forms are equal up to bound names.
+// no eta and eager eval, so comparing normal forms is enough
 bool Normalizer::conv(std::size_t level, const ValP &a, const ValP &b) {
   return a == b || same_term(quote(level, a), quote(level, b));
 }

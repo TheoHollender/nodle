@@ -100,6 +100,7 @@ public:
         callees_.targets[site] =
             implementation_name(choice.function, choice.implementation);
       }
+      callees_.tuples = types_->erased_components();
     }
   }
 

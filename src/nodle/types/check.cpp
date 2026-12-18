@@ -270,8 +270,9 @@ Typed Checker::infer(const Ctx &ctx, const TmP &term) {
           [&](const core::Pair &n) -> Typed {
             Typed a = infer(ctx, n.fst);
             Typed b = infer(ctx, n.snd);
-            return {at(core::Pair{a.term, b.term}),
-                    con(Ctor::And, {a.type, b.type})};
+            ValP type = con(Ctor::And, {a.type, b.type});
+            record_tuple(ctx, term, type);
+            return {at(core::Pair{a.term, b.term}), type};
           },
           [&](const core::Fst &n) {
             return infer_component(ctx, n.pair, false, term);
@@ -330,7 +331,9 @@ TmP Checker::check(const Ctx &ctx, const TmP &term, const ValP &expected) {
             }
             TmP fst = check(ctx, n.fst, first);
             ValP second = second_type(expected, eval(ctx, fst));
-            return at(core::Pair{fst, check(ctx, n.snd, second)});
+            TmP snd = check(ctx, n.snd, second);
+            record_tuple(ctx, term, expected);
+            return at(core::Pair{fst, snd});
           },
           [&](const core::Refl &n) -> TmP {
             const auto *eq = args_of(expected, Ctor::Eq);
@@ -596,6 +599,7 @@ Typed Checker::infer_projection(const Ctx &ctx, const core::ProjS &node,
     fail(loc, show(ctx, tuple.type) + " has no component " +
                   std::to_string(node.index));
   }
+  record_tuple(ctx, term, tuple.type);
 
   ValP value = eval(ctx, tuple.term);
   ValP type = second_type(tuple.type, norm_.fst(value));
@@ -669,6 +673,27 @@ std::optional<std::size_t> Checker::tuple_length(const ValP &type) {
     }
   }
   return static_cast<std::size_t>(lhs->value);
+}
+
+// A tuple literal is nested pairs that share its location: the outermost one,
+// checked last, has the tuple type and overwrites the others.
+void Checker::record_tuple(const Ctx &ctx, const TmP &term, const ValP &type) {
+  if (dispatch_ == nullptr || !term->location) {
+    return;
+  }
+  std::optional<std::size_t> length = tuple_length(type);
+  if (!length) {
+    return;
+  }
+  Dispatch::Tuple tuple{ctx.level(), {}};
+  ValP values = (*args_of(type, Ctor::And))[1];
+  for (std::size_t i = 1; i < *length; i++) {
+    const auto &both = *args_of(values, Ctor::And);
+    tuple.components.push_back(both[0]);
+    values = both[1];
+  }
+  tuple.components.push_back(values);
+  dispatch_->tuples[io::key_of(*term->location)] = std::move(tuple);
 }
 
 TmP Checker::check_lambda(const Ctx &ctx, const core::Lam &node,

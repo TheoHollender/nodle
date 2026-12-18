@@ -158,8 +158,10 @@ private:
     return a->value;
   }
 
-  std::string tuple(const ValP &type, ValP values, long long length) {
-    std::string list;
+  // Proof components are erased; a single component left is its own type.
+  std::optional<std::string> tuple(const ValP &type, ValP values,
+                                   long long length) {
+    std::vector<std::string> items;
     for (long long i = 0; i < length; i++) {
       ValP component = values;
       if (i + 1 < length) {
@@ -170,11 +172,16 @@ private:
         component = rest->args[0];
         values = rest->args[1];
       }
-      std::optional<std::string> item = repr(component);
-      if (!item) {
-        fail(type, "a tuple with a proof component is not compiled");
+      if (std::optional<std::string> item = repr(component)) {
+        items.push_back(*item);
       }
-      list += (list.empty() ? "" : ", ") + *item;
+    }
+    if (items.size() <= 1) {
+      return items.empty() ? std::nullopt : std::optional(items.front());
+    }
+    std::string list;
+    for (const auto &item : items) {
+      list += (list.empty() ? "" : ", ") + item;
     }
     return "std::tuple<" + list + ">";
   }

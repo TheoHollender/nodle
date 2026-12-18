@@ -13,19 +13,41 @@ std::vector<bool> Signature::erased() const {
 }
 
 CheckedTypes::CheckedTypes(types::Globals globals, ClassNames classes,
-                           Calls calls)
+                           Calls calls, Tuples tuples)
     : globals_(std::move(globals)), classes_(std::move(classes)),
-      calls_(std::move(calls)) {}
+      calls_(std::move(calls)), tuples_(std::move(tuples)) {}
 
 CheckedTypes CheckedTypes::of(const types::Environment &env,
-                              types::Globals globals, Calls calls) {
+                              types::Globals globals, Calls calls,
+                              Tuples tuples) {
   ClassNames classes;
   for (const types::GlobalEntry &entry : env.globals()) {
     if (entry.kind == types::GlobalKind::Class) {
       classes.insert(entry.name);
     }
   }
-  return CheckedTypes(std::move(globals), std::move(classes), std::move(calls));
+  return CheckedTypes(std::move(globals), std::move(classes), std::move(calls),
+                      std::move(tuples));
+}
+
+std::map<io::LocationKey, std::vector<bool>>
+CheckedTypes::erased_components() const {
+  std::map<io::LocationKey, std::vector<bool>> result;
+  types::Normalizer norm(globals_);
+  for (const auto &[site, tuple] : tuples_) {
+    // the names only show up in error messages
+    std::vector<std::string> names(tuple.level, "_");
+    std::vector<bool> erased;
+    try {
+      for (const types::ValP &component : tuple.components) {
+        erased.push_back(is_proof(norm, component, names));
+      }
+    } catch (const types::KernelError &) {
+      continue;
+    }
+    result[site] = std::move(erased);
+  }
+  return result;
 }
 
 std::optional<Signature> CheckedTypes::signature(const std::string &name,

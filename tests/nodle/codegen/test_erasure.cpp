@@ -46,7 +46,8 @@ std::string checked_cpp(const std::string &source) {
   EXPECT_FALSE(diagnostics.has_errors()) << report;
 
   CheckedTypes types =
-      CheckedTypes::of(env, std::move(globals), std::move(dispatch.choices));
+      CheckedTypes::of(env, std::move(globals), std::move(dispatch.choices),
+                       std::move(dispatch.tuples));
   return to_cpp(programs, &types);
 }
 
@@ -136,6 +137,42 @@ TEST(CppErasure, ALambdaParameterHidesTheGlobalOfTheSameName) {
       "def raw(x: int, h: x <= 5): int = x\n"
       "def f(): (int -> int) -> int = fun (raw: int -> int) => raw(1)\n");
   EXPECT_TRUE(contains(code, "return raw(1LL);")) << code;
+}
+
+// ==== Tuples ====
+
+TEST(CppErasure, TheProofComponentsOfATupleAreErased) {
+  std::string code =
+      user_code(kLemmas + "def t(): (int, 1 <= 2, bool) = (3, L12(), true)\n");
+  EXPECT_TRUE(contains(code, "std::tuple<long long, bool> t() {\n"
+                             "  return std::make_tuple(3LL, true);\n"))
+      << code;
+}
+
+TEST(CppErasure, ATupleWithOneValueLeftIsThatValue) {
+  std::string code =
+      user_code(kLemmas + "def t(): (1 <= 2, int) = (L12(), 3)\n");
+  EXPECT_TRUE(contains(code, "long long t() {\n  return 3LL;\n")) << code;
+}
+
+TEST(CppErasure, AVariableThatIsAProofIsErasedFromATuple) {
+  std::string code =
+      user_code("def keep(x: int, h: x <= 5): (int, x <= 5, bool) = "
+                "(x, h, true)\n");
+  EXPECT_TRUE(contains(code, "std::tuple<long long, bool> keep(long long x) {\n"
+                             "  return std::make_tuple(x, true);\n"))
+      << code;
+}
+
+TEST(CppErasure, ATupleParameterLosesItsProofComponents) {
+  std::string code = user_code("def f(p: (int, 1 <= 2, bool)): int = 1\n");
+  EXPECT_TRUE(contains(code, "long long f(std::tuple<long long, bool> p)"))
+      << code;
+}
+
+TEST(CppErasure, ATupleWithoutProofsIsUnchanged) {
+  std::string code = user_code("def t(x: int): (int, bool) = (x, true)\n");
+  EXPECT_TRUE(contains(code, "return std::make_tuple(x, true);")) << code;
 }
 
 // ==== Classes ====

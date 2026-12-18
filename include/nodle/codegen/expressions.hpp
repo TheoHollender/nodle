@@ -22,6 +22,9 @@ struct Callees {
   std::map<std::string, std::string> names;
   // f_base or f_override_k, per call site
   std::map<io::LocationKey, std::string> targets;
+  // Proof components, per tuple literal and per projection (of the tuple it
+  // reads). Erased in both.
+  std::map<io::LocationKey, std::vector<bool>> tuples;
 };
 
 struct Scope {

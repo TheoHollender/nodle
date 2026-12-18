@@ -26,11 +26,13 @@ struct Signature {
 class CheckedTypes {
 public:
   using Calls = std::map<io::LocationKey, types::Dispatch::Choice>;
+  using Tuples = std::map<io::LocationKey, types::Dispatch::Tuple>;
 
-  CheckedTypes(types::Globals globals, ClassNames classes, Calls calls = {});
+  CheckedTypes(types::Globals globals, ClassNames classes, Calls calls = {},
+               Tuples tuples = {});
 
   static CheckedTypes of(const types::Environment &env, types::Globals globals,
-                         Calls calls = {});
+                         Calls calls = {}, Tuples tuples = {});
 
   // Empty if the global wasn't checked or has fewer than `arity` Pis.
   std::optional<Signature> signature(const std::string &name,
@@ -40,10 +42,14 @@ public:
 
   const Calls &calls() const { return calls_; }
 
+  // Per tuple literal and per projection: which components are proofs.
+  std::map<io::LocationKey, std::vector<bool>> erased_components() const;
+
 private:
   types::Globals globals_;
   ClassNames classes_;
   Calls calls_;
+  Tuples tuples_;
 };
 
 } // namespace nodle::codegen

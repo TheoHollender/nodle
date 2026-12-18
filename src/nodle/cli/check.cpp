@@ -83,7 +83,8 @@ bool CheckCLI::on_finish() {
   if (passed_) {
     types_ =
         std::make_unique<const codegen::CheckedTypes>(codegen::CheckedTypes::of(
-            env, std::move(globals), std::move(dispatch.choices)));
+            env, std::move(globals), std::move(dispatch.choices),
+            std::move(dispatch.tuples)));
   }
   return passed_;
 }

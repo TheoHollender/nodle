@@ -145,6 +145,21 @@ TEST_F(ReprTest, ATupleOfRefinementsIsATupleOfBaseTypes) {
       "std::tuple<long long, long long>");
 }
 
+TEST_F(ReprTest, TheProofComponentsOfATupleAreErased) {
+  EXPECT_EQ(cpp(tuple_type({int_type(), le(lit(0), lit(1)), bool_type()})),
+            "std::tuple<long long, bool>");
+}
+
+TEST_F(ReprTest, ATupleWithOneValueLeftIsThatValue) {
+  EXPECT_EQ(cpp(tuple_type({le(lit(0), lit(1)), int_type()})), "long long");
+}
+
+TEST_F(ReprTest, ATupleWithAComponentWithoutRepresentationHasNone) {
+  std::string reason = none(tuple_type({int_type(), type()}));
+  EXPECT_NE(reason.find("types are not run-time values"), std::string::npos)
+      << reason;
+}
+
 // ==== No representation ====
 
 TEST_F(ReprTest, TypeHasNone) {
@@ -172,13 +187,6 @@ TEST_F(ReprTest, ATypeVariableHasNone) {
   std::string reason = none(pi("A", type(), var(0)));
   EXPECT_NE(reason.find("type A has no C++ representation: it is a type "
                         "variable"),
-            std::string::npos)
-      << reason;
-}
-
-TEST_F(ReprTest, ATupleWithAProofComponentHasNone) {
-  std::string reason = none(tuple_type({int_type(), le(lit(0), lit(1))}));
-  EXPECT_NE(reason.find("a tuple with a proof component is not compiled"),
             std::string::npos)
       << reason;
 }

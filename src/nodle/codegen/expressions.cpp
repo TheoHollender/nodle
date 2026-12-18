@@ -1,5 +1,9 @@
 #include "nodle/codegen/expressions.hpp"
 
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -145,8 +149,28 @@ public:
   void visit(const Var &node) override { result_ = cpp_name(node); }
   void visit(const Self &) override { result_ = "(*this)"; }
 
+  // Components whose type is a proof are erased; a single one left is the
+  // value itself, as for the type (see repr).
   void visit(const ETuple &node) override {
-    result_ = "std::make_tuple(" + translate_all(node.values) + ")";
+    const std::vector<bool> *erased = erased_components(node);
+    std::vector<const Expression *> kept;
+    for (std::size_t i = 0; i < node.values.size(); i++) {
+      if (erased == nullptr || i >= erased->size() || !(*erased)[i]) {
+        kept.push_back(node.values[i].get());
+      }
+    }
+    if (kept.empty()) {
+      not_compiled(node, "a tuple of proofs");
+    }
+    if (kept.size() == 1 && erased != nullptr) {
+      result_ = translate(*kept.front());
+      return;
+    }
+    std::string list;
+    for (const Expression *value : kept) {
+      list += (list.empty() ? "" : ", ") + translate(*value);
+    }
+    result_ = "std::make_tuple(" + list + ")";
   }
 
   void visit(const EBinOp &node) override {
@@ -165,7 +189,27 @@ public:
   }
 
   void visit(const FieldAccess &node) override {
-    result_ = translate(*node.object) + "." + node.field;
+    std::optional<std::size_t> index = tuple_index(node);
+    if (!index) {
+      result_ = translate(*node.object) + "." + node.field;
+      return;
+    }
+    // The C++ index skips the erased components before this one.
+    std::size_t position = *index;
+    const std::vector<bool> *erased = erased_components(node);
+    if (erased != nullptr && *index < erased->size()) {
+      if ((*erased)[*index]) {
+        not_compiled(node, "a proof component of a tuple");
+      }
+      position = static_cast<std::size_t>(
+          std::count(erased->begin(), erased->begin() + *index, false));
+      if (std::count(erased->begin(), erased->end(), false) == 1) {
+        result_ = translate(*node.object);
+        return;
+      }
+    }
+    result_ = "std::get<" + std::to_string(position) + ">(" +
+              translate(*node.object) + ")";
   }
 
   void visit(const Call &node) override {
@@ -247,6 +291,32 @@ private:
       return find("." + access->field);
     }
     return nullptr;
+  }
+
+  // Null without the check (nothing is erased then).
+  const std::vector<bool> *erased_components(const Expression &node) const {
+    if (scope_.callees == nullptr) {
+      return nullptr;
+    }
+    auto it =
+        scope_.callees->tuples.find(nodle::io::key_of(node.source_location));
+    return it == scope_.callees->tuples.end() ? nullptr : &it->second;
+  }
+
+  // `t.0`, `t.1`... as the elaborator reads them
+  static std::optional<std::size_t> tuple_index(const FieldAccess &node) {
+    const std::string &field = node.field;
+    if (field.empty() ||
+        !std::all_of(field.begin(), field.end(),
+                     [](unsigned char c) { return std::isdigit(c) != 0; })) {
+      return std::nullopt;
+    }
+    try {
+      return std::stoul(field);
+    } catch (const std::out_of_range &) {
+      throw CodegenError(node.source_location,
+                         "tuple index `" + field + "` is too large");
+    }
   }
 
   const std::vector<bool> *find(const std::string &callee) const {

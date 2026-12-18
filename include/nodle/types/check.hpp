@@ -63,6 +63,15 @@ struct Dispatch {
     std::size_t implementation;
   };
   std::map<io::LocationKey, Choice> choices;
+
+  // The component types of a tuple, `level` variables deep, so codegen can
+  // erase the components that are proofs.
+  struct Tuple {
+    std::size_t level;
+    std::vector<ValP> components;
+  };
+  // Per tuple literal, and per projection (the tuple it reads).
+  std::map<io::LocationKey, Tuple> tuples;
 };
 
 struct Tactics {
@@ -130,6 +139,7 @@ private:
   Typed infer_projection(const Ctx &ctx, const core::ProjS &node,
                          const TmP &term);
   std::optional<std::size_t> tuple_length(const ValP &type);
+  void record_tuple(const Ctx &ctx, const TmP &term, const ValP &type);
   Typed infer_println(const Ctx &ctx, const TmP &value, const TmP &term);
   bool printable(const ValP &type);
   TmP check_lambda(const Ctx &ctx, const core::Lam &node, const TmP &term,

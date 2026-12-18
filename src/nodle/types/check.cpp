@@ -92,6 +92,33 @@ void nodle::types::add_builtins(Globals &globals) {
   TmP type = make(core::Pi{"A", make(core::Universe{}),
                            make(core::Pi{"value", var(0), make(core::Int{})})});
   globals["builtin.println"] = {type, nullptr, false};
+
+  // Induction on int, from 0 up and down:
+  //   Π(P: int -> Type). P 0
+  //     -> (Π(k: int). 0 <= k -> P k -> P (k + 1))
+  //     -> (Π(k: int). k <= 0 -> P k -> P (k - 1))
+  //     -> Π(x: int). P x
+  auto lit = [](long long v) { return make(core::IntLit{v}); };
+  auto app = [](TmP fn, TmP arg) {
+    return make(core::App{std::move(fn), std::move(arg)});
+  };
+  // `P` is `Var(p)` outside of `k`, and one more under each binder.
+  auto step = [&](std::size_t p, IntOp op, bool up) {
+    TmP cond =
+        up ? make(core::Le{lit(0), var(0)}) : make(core::Le{var(0), lit(0)});
+    TmP next = app(var(p + 3), make(core::IntArith{op, var(2), lit(1)}));
+    return make(core::Pi{
+        "k", make(core::Int{}),
+        make(core::Pi{"h", cond,
+                      make(core::Pi{"ih", app(var(p + 2), var(1)), next})})});
+  };
+  TmP all = make(core::Pi{"x", make(core::Int{}), app(var(4), var(0))});
+  TmP down = make(core::Pi{"pred", step(2, IntOp::Sub, false), all});
+  TmP up = make(core::Pi{"succ", step(1, IntOp::Add, true), down});
+  TmP zero = make(core::Pi{"zero", app(var(0), lit(0)), up});
+  TmP motive = make(core::Pi{"x", make(core::Int{}), make(core::Universe{})});
+  globals["builtin.int_induction"] = {make(core::Pi{"P", motive, zero}),
+                                      nullptr, false};
 }
 
 // ==== Context ====

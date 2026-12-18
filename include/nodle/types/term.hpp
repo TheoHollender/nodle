@@ -206,6 +206,20 @@ bool same_term(const TmP &a, const TmP &b);
 bool mentions(const TmP &term, std::size_t index);
 
 /**
+ * `term` with its free variables shifted up by `amount`, as under `amount`
+ * more binders.
+ */
+TmP shift(const TmP &term, std::size_t amount);
+
+/**
+ * `term` with each subterm structurally equal to `pattern` replaced by
+ * `with`, both over the free variables of `term` and shifted under its
+ * binders. `count` grows by one per replacement.
+ */
+TmP replace(const TmP &term, const TmP &pattern, const TmP &with,
+            std::size_t &count);
+
+/**
  * Every subterm of `term`, `term` itself first, each before its children, in
  * the order the children are stored. Subterms under a binder keep their
  * indices, relative to that binder.

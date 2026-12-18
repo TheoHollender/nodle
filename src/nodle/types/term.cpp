@@ -429,3 +429,128 @@ TmP nodle::types::tuple_type(
   return make(core::And{length, nest_right<core::And>(types, location)},
               location);
 }
+
+// ==== Rewriting ====
+
+namespace {
+
+// `term` with each child `c`, under `binds` more binders, replaced by
+// `f(c, binds)`.
+template <typename F> TmP map_children(const TmP &term, F &&f) {
+  auto m = [&](const TmP &child, std::size_t binds = 0) {
+    return f(child, binds);
+  };
+  Tm::Node node = std::visit(
+      overloaded{
+          [&](const core::Lam &n) -> Tm::Node {
+            return core::Lam{n.name, m(n.domain), m(n.body, 1)};
+          },
+          [&](const core::Pi &n) -> Tm::Node {
+            return core::Pi{n.name, m(n.domain), m(n.codomain, 1)};
+          },
+          [&](const core::Sigma &n) -> Tm::Node {
+            return core::Sigma{n.name, m(n.fst_type), m(n.snd_type, 1)};
+          },
+          [&](const core::Let &n) -> Tm::Node {
+            return core::Let{n.name, m(n.type), m(n.value), m(n.body, 1)};
+          },
+          [&](const core::App &n) -> Tm::Node {
+            return core::App{m(n.fn), m(n.arg)};
+          },
+          [&](const core::Ann &n) -> Tm::Node {
+            return core::Ann{m(n.term), m(n.type)};
+          },
+          [&](const core::IntArith &n) -> Tm::Node {
+            return core::IntArith{n.op, m(n.lhs), m(n.rhs)};
+          },
+          [&](const core::IntTest &n) -> Tm::Node {
+            return core::IntTest{n.op, m(n.lhs), m(n.rhs)};
+          },
+          [&](const core::If &n) -> Tm::Node {
+            return core::If{m(n.cond), m(n.then_branch), m(n.else_branch)};
+          },
+          [&](const core::Succ &n) -> Tm::Node {
+            return core::Succ{m(n.pred)};
+          },
+          [&](const core::NatRec &n) -> Tm::Node {
+            return core::NatRec{m(n.motive), m(n.zero), m(n.succ), m(n.target)};
+          },
+          [&](const core::ToInt &n) -> Tm::Node {
+            return core::ToInt{m(n.nat)};
+          },
+          [&](const core::Eq &n) -> Tm::Node {
+            return core::Eq{m(n.type), m(n.lhs), m(n.rhs)};
+          },
+          [&](const core::Refl &n) -> Tm::Node {
+            return core::Refl{m(n.term)};
+          },
+          [&](const core::J &n) -> Tm::Node {
+            return core::J{m(n.type), m(n.from), m(n.motive),
+                           m(n.base), m(n.to),   m(n.proof)};
+          },
+          [&](const core::Le &n) -> Tm::Node {
+            return core::Le{m(n.lhs), m(n.rhs)};
+          },
+          [&](const core::Lt &n) -> Tm::Node {
+            return core::Lt{m(n.lhs), m(n.rhs)};
+          },
+          [&](const core::And &n) -> Tm::Node {
+            return core::And{m(n.lhs), m(n.rhs)};
+          },
+          [&](const core::Pair &n) -> Tm::Node {
+            return core::Pair{m(n.fst), m(n.snd)};
+          },
+          [&](const core::Fst &n) -> Tm::Node { return core::Fst{m(n.pair)}; },
+          [&](const core::Snd &n) -> Tm::Node { return core::Snd{m(n.pair)}; },
+          [&](const core::Oracle &n) -> Tm::Node {
+            return core::Oracle{m(n.goal), n.cert};
+          },
+          [&](const core::CmpS &n) -> Tm::Node {
+            return core::CmpS{n.op, m(n.lhs), m(n.rhs)};
+          },
+          [&](const core::AndS &n) -> Tm::Node {
+            return core::AndS{m(n.lhs), m(n.rhs)};
+          },
+          [&](const core::FieldS &n) -> Tm::Node {
+            return core::FieldS{m(n.object), n.field};
+          },
+          [&](const core::ProjS &n) -> Tm::Node {
+            return core::ProjS{m(n.tuple), n.index};
+          },
+          [&](const core::ProveS &n) -> Tm::Node {
+            return core::ProveS{m(n.fn)};
+          },
+          // The leaves: no child.
+          [&](const auto &leaf) -> Tm::Node { return leaf; },
+      },
+      term->node);
+  return std::make_shared<const Tm>(Tm{std::move(node), term->location});
+}
+
+TmP shift_from(const TmP &term, std::size_t amount, std::size_t cutoff) {
+  if (const auto *v = term->as<core::Var>()) {
+    return v->index < cutoff
+               ? term
+               : make(core::Var{v->index + amount}, term->location);
+  }
+  return map_children(term, [&](const TmP &child, std::size_t binds) {
+    return shift_from(child, amount, cutoff + binds);
+  });
+}
+
+} // namespace
+
+TmP nodle::types::shift(const TmP &term, std::size_t amount) {
+  return amount == 0 ? term : shift_from(term, amount, 0);
+}
+
+TmP nodle::types::replace(const TmP &term, const TmP &pattern, const TmP &with,
+                          std::size_t &count) {
+  if (same_term(term, pattern)) {
+    count++;
+    return with;
+  }
+  return map_children(term, [&](const TmP &child, std::size_t binds) {
+    return replace(child, shift(pattern, binds), shift(with, binds), count);
+  });
+}

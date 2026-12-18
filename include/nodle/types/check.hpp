@@ -49,7 +49,13 @@ struct CheckedGlobal {
 
 /**
  * The globals of the built-in functions, which `globals` must hold for terms
- * that use them to check: `builtin.println : Π(A: Type). A -> int`, opaque.
+ * that use them to check: `builtin.println : Π(A: Type). A -> int`, and
+ * `builtin.int_induction`, the induction on int that `use natprove` needs:
+ *
+ *     Π(P: int -> Type). P 0 -> (Π(k: int). 0 <= k -> P k -> P (k + 1))
+ *       -> (Π(k: int). k <= 0 -> P k -> P (k - 1)) -> Π(x: int). P x
+ *
+ * Both are opaque.
  *
  * In the source, `println(v)` takes a value of any printable type: `int`,
  * `bool`, a refinement of one, or a tuple of printable values. The checker

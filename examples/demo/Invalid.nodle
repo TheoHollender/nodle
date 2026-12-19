@@ -1,0 +1,54 @@
+
+
+// This file contains sample cases where the proof wasn't conducted until the end
+
+// 3 failures in this file
+//   z3 has a counterexample
+//   the last lemma was forgotten
+//   induction hypothesis cannot be applied as intermediate step is missing
+
+// ----- Z3 COUNTER EXAMPLE -----
+
+lemma NaturalNumbersAreGreaterThanZero(n: int):
+    such that (n >= 0)
+    prove (n > 0) with proof
+        use z3()
+
+
+// ----- ADDITION LEMMAS -----
+
+lemma AddAssoc (x: int, y: int, z: int):
+    prove (x + (y + z) == (x + y) + z) with proof
+        use z3()
+        
+lemma SubAssoc (x: int, y: int, z: int):
+    prove (x + (y - z) == (x + y) - z) with proof
+        use z3()
+
+lemma AddComm (x: int, y: int):
+    prove (x + y == y + x) with proof
+        use z3()
+
+// ----- LEMMAS -----
+
+lemma AddZero (x: int, y: int):
+    such that (y == 0)
+
+    prove (x + y == x) with proof
+        use AddComm(x, y);
+        use rw(h1) // this fails as zero add was forgotten
+
+lemma ZeroAdd (x: int, y: int):
+    such that (x == 0)
+
+    prove (x + y == y) with proof
+        use rw(p1);
+        use natprove(y);
+            // succ
+            use AddAssoc(0, y, 1);
+            use rw(ih); // induction hypothesis cannot be applied yet
+            
+            // pred
+            use SubAssoc(0, y, 1);
+            use rw(h2);
+            use rw(ih)

@@ -13,7 +13,7 @@ lemma AddComm (x: int, y: int):
     prove (x + y == y + x) with proof
         use z3()
 
-// ----- LEMMAS -----
+// ----- LEMMAS WITH NATPROVE / RW -----
 
 lemma AddZero (x: int, y: int):
     such that (y == 0)

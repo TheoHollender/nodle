@@ -58,16 +58,21 @@ g++ -std=c++20 rectangle.cpp -o rectangle && ./rectangle # prints (96, false, 4)
 With Nix, `nix build` builds the compiler into `./result/bin/nodle`,
 `nix run . -- <files>` runs it, and `nix flake check` runs the tests.
 
+# Demo
+
+We provide two sample codes for the demo, in addition to the three sample codes from the previous homeworks.
+
 ## Code layout
 
 | Path | Contents |
 | --- | --- |
-| `src/nodle/main.cpp`, `include/nodle/cli/` | Command-line driver and the debug flags |
-| `src/nodle/io/` | Source files, source locations, error-highlighting printer |
-| `src/nodle/lexer/` | Rule-based lexer and token definitions |
-| `include/nodle/ast/ast.hpp` | AST for the whole language |
-| `include/nodle/parser/rules/` | Parser-combinator library |
-| `src/nodle/parser/parser.cpp` | The Nodle grammar, written with the combinators |
-| `src/nodle/codegen/` | Translation to C++: `expressions.cpp` (types and expressions), `program.cpp` (declarations), `prelude.cpp` (built-in functions) |
-| `tests/` | GoogleTest unit tests, mirroring `src/` |
+| `nodle/cli/` | Command-line driver and compiler pipeline |
+| `nodle/io/` | Source files, locations and error reporting |
+| `nodle/lexer/` | Lexer |
+| `nodle/ast/` | AST, visitors and printers |
+| `nodle/parser/` | Parser-combinator library and the Nodle grammar |
+| `nodle/types/` | Type checker and proof checking (z3) |
+| `nodle/codegen/` | Translation to C++ |
+| `argparse/` | Vendored argument-parsing library |
+| `tests/` | Unit tests, mirroring the layout above |
 | `examples/` | Example Nodle programs |

@@ -49,9 +49,9 @@ compiler prints nothing and exits with status 0 if the file was parsed successfu
 Nodle is translated to C++20. The generated file is self-contained, so it can be compiled directly:
 
 ```sh
-./build/nodle -o hw.cpp examples/hw/HelloWorld.nodle
+./build/nodle --check -o hw.cpp examples/hw/HelloWorld.nodle
 g++ -std=c++20 hw.cpp -o hw && ./hw # prints 42
-./build/nodle -o rectangle.cpp examples/rectangle/Rectangle.nodle
+./build/nodle --check -o rectangle.cpp examples/rectangle/Rectangle.nodle
 g++ -std=c++20 rectangle.cpp -o rectangle && ./rectangle # prints (96, false, 4)
 ```
 
@@ -63,7 +63,7 @@ With Nix, `nix build` builds the compiler into `./result/bin/nodle`,
 We provide two sample codes for the demo, in addition to the three sample codes from the previous homeworks.
 - examples/demo/Sum.nodle: an example of function overriding, and the usage of natprove and rw to prove that zero is the neutral element of addition.
  - To run the type checker, run `./build/nodle --check examples/demo/Sum.nodle`
- - To generate the C++ file, run `./build/nodle -Ec examples/demo/Sum.nodle > Sum.cpp`, which can then be compiled with `g++ -std=c++20 Sum.cpp -o Sum` and ran with `./Sum`, printing `(3, 2, 2, 0)`.
+ - To generate the C++ file, run `./build/nodle --check -Ec examples/demo/Sum.nodle > Sum.cpp`, which can then be compiled with `g++ -std=c++20 Sum.cpp -o Sum` and ran with `./Sum`, printing `(3, 2, 2, 0)`.
 - examples/demo/Invalid.nodle: an example where three proofs are failing to demonstrate error messages and internal goal state.
  - To view the internal status of the checker, run `./build/nodle --check examples/demo/Invalid.nodle`
  - The explanation of why the lemmas proof fail are inside the file.

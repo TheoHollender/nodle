@@ -35,6 +35,10 @@ bool CheckCLI::post_argument_parser(argparse::ArgumentParser &parser) {
     err_ << "error: options --check and --no-check exclude each other\n";
     std::exit(1);
   }
+  if ((parser.get<bool>("--emit-cpp") || parser.present("--output")) && !enabled_) {
+    err_ << "error: option --emit-cpp/--output requires option --check\n";
+    std::exit(1);
+  }
   return true;
 }
 

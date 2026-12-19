@@ -61,6 +61,14 @@ With Nix, `nix build` builds the compiler into `./result/bin/nodle`,
 # Demo
 
 We provide two sample codes for the demo, in addition to the three sample codes from the previous homeworks.
+- examples/demo/Sum.nodle: an example of function overriding, and the usage of natprove and rw to prove that zero is the neutral element of addition.
+ - To run the type checker, run `./build/nodle --check examples/demo/Sum.nodle`
+ - To generate the C++ file, run `./build/nodle -Ec examples/demo/Sum.nodle > Sum.cpp`, which can then be compiled with `g++ -std=c++20 Sum.cpp -o Sum` and ran with `./Sum`, printing `(3, 2, 2, 0)`.
+- examples/demo/Invalid.nodle: an example where three proofs are failing to demonstrate error messages and internal goal state.
+ - To view the internal status of the checker, run `./build/nodle --check examples/demo/Invalid.nodle`
+ - The explanation of why the lemmas proof fail are inside the file.
+
+In addition, you may find the files `examples/hw/HelloWorld.nodle`, `examples/rectangle/Rectangle.nodle` and `examples/checkin1/CheckIn1.nodle`, which contain some lemmas and examples of more parts of our syntax.
 
 ## Code layout
 
